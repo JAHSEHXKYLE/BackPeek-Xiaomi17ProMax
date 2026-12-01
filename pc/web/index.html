@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小米 17 Pro Max 背屏小眼睛 · PC 控制台</title>
+  <style>
+    :root {
+      --bg: #0b0c10;
+      --card: #13151c;
+      --border: #232735;
+      --text: #eef1f7;
+      --muted: #8b93a7;
+      --accent: #ffffff;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --busy: #60a5fa;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 22px;
+    }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 18px;
+    }
+    @media (max-width: 900px) {
+      .container { grid-template-columns: 1fr; }
+    }
+    header {
+      max-width: 1120px;
+      margin: 0 auto 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: #1a1d27;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
+    }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(52,211,153,0.6); }
+    .dot.busy { background: var(--busy); box-shadow: 0 0 8px rgba(96,165,250,0.7); }
+    .dot.warn { background: var(--warn); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+    }
+    .card h2 {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .stack { display: flex; flex-direction: column; gap: 18px; }
+
+    /* Rear Screen Preview Frame (976:596 aspect ratio) */
+    .phone-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 976 / 596;
+      background: #000000;
+      border-radius: 28px;
+      border: 2px solid #2b3040;
+      overflow: hidden;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06), 0 14px 40px rgba(0,0,0,0.6);
+    }
+    .phone-frame canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .lens-guide {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.25;
+      transition: opacity 0.2s;
+    }
+    .lens-guide.hidden { opacity: 0; }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    button {
+      background: #1d2130;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    button:hover { background: #272c40; border-color: #3d4561; }
+    button.active {
+      background: #ffffff;
+      color: #000000;
+      border-color: #ffffff;
+      font-weight: 600;
+    }
+    button.primary {
+      background: #ffffff;
+      color: #000000;
+      border-color: #ffffff;
+      font-weight: 600;
+    }
+    button.primary:hover { background: #e5e7eb; }
+
+    .slider-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px 16px;
+    }
+    .slider-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .slider-item input[type="range"] {
+      width: 100%;
+      accent-color: #ffffff;
+    }
+
+    .status-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      background: #0e1016;
+      border: 1px solid #1d212e;
+      border-radius: 11px;
+      font-size: 13px;
+    }
+    .status-row .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .code {
+      font-family: Consolas, Monaco, monospace;
+      font-size: 12px;
+      color: #d1d5db;
+      background: #171a24;
+      padding: 3px 7px;
+      border-radius: 6px;
+    }
+    .log-box {
+      max-height: 220px;
+      overflow-y: auto;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 12px;
+      background: #0c0d12;
+      border: 1px solid #1b1f2b;
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .log-line {
+      display: flex;
+      gap: 8px;
+      color: #c7cedf;
+      line-height: 1.35;
+    }
+    .log-line .t { color: #64748b; flex-shrink: 0; }
+    .log-line .src { color: #93c5fd; flex-shrink: 0; min-width: 82px; }
+    .log-line .ev { color: #f8fafc; font-weight: 600; flex-shrink: 0; }
+
+    .wifi-box {
+      background: #0e1016;
+      border: 1px solid #1f2433;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .wifi-box a {
+      color: #93c5fd;
+      text-decoration: none;
+    }
+    .wifi-box a:hover { text-decoration: underline; }
+    .toggle-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>
+      <span>小米 17 Pro Max 背屏小眼睛</span>
+      <span class="pill" id="moodBadge"><span class="dot" id="moodDot"></span><span id="moodText">常态待机</span></span>
+    </h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <span class="pill"><span class="dot" id="phoneDot"></span><span id="phoneCountText">手机未连接</span></span>
+      <span class="pill" id="lanBadge">Wi-Fi LAN: 检测中...</span>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- Left Column: Live 1:1 Rear Screen Preview + Calibration -->
+    <div class="stack">
+      <div class="card">
+        <h2>
+          <span>背屏 1:1 实时预览 (976 × 596)</span>
+          <label class="toggle-inline">
+            <input type="checkbox" id="showLensGuide" checked /> 显示参考安全区
+          </label>
+        </h2>
+        <div class="phone-frame">
+          <canvas id="previewCanvas"></canvas>
+          <!-- Subtle reference overlay only in PC preview, never shown on phone -->
+          <svg class="lens-guide" id="lensGuideSvg" viewBox="0 0 976 596" preserveAspectRatio="none">
+            <circle cx="195" cy="185" r="108" fill="none" stroke="#ffffff" stroke-dasharray="8 8" stroke-width="2"/>
+            <circle cx="195" cy="420" r="108" fill="none" stroke="#ffffff" stroke-dasharray="8 8" stroke-width="2"/>
+            <text x="195" y="308" fill="#ffffff" font-size="18" text-anchor="middle" opacity="0.65">镜头示意区</text>
+            <rect x="335" y="42" width="600" height="512" rx="34" fill="none" stroke="#34d399" stroke-dasharray="10 8" stroke-width="2" opacity="0.5"/>
+          </svg>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnAuto" class="active" onclick="setOverride('auto')">自动监控</button>
+          <button id="btnIdle" onclick="setOverride('idle')">测试：常态白眼</button>
+          <button id="btnWorking" onclick="setOverride('working')">测试：忙碌工作中</button>
+          <button id="btnCompleted" onclick="setOverride('completed')">测试：任务完成动效</button>
+          <button onclick="resetCalibration()" style="margin-left:auto;">重置位置</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>背屏实时对齐与视觉调节（同步生效到手机）</span>
+          <span style="font-size:11px;font-weight:400;">拖动可实时避让镜头挖孔</span>
+        </h2>
+        <div class="slider-grid">
+          <div class="slider-item">
+            <label><span>水平偏移 (X)</span><span id="valOffsetX">0%</span></label>
+            <input type="range" id="offsetX" min="-0.40" max="0.40" step="0.01" value="0" />
+          </div>
+          <div class="slider-item">
+            <label><span>垂直偏移 (Y)</span><span id="valOffsetY">0%</span></label>
+            <input type="range" id="offsetY" min="-0.40" max="0.40" step="0.01" value="0" />
+          </div>
+          <div class="slider-item">
+            <label><span>眼睛大小</span><span id="valScale">1.00x</span></label>
+            <input type="range" id="scale" min="0.40" max="1.65" step="0.02" value="1.0" />
+          </div>
+          <div class="slider-item">
+            <label><span>双眼间距</span><span id="valEyeGap">1.00x</span></label>
+            <input type="range" id="eyeGap" min="0.65" max="1.65" step="0.02" value="1.0" />
+          </div>
+          <div class="slider-item">
+            <label><span>背屏亮度</span><span id="valBrightness">72%</span></label>
+            <input type="range" id="brightness" min="0.15" max="1.0" step="0.02" value="0.72" />
+          </div>
+          <div class="slider-item">
+            <label><span>完成动效持续时长</span><span id="valCompletedDur">7s</span></label>
+            <input type="range" id="completedDurationSec" min="3" max="20" step="1" value="7" />
+          </div>
+        </div>
+        <div class="btn-row" style="align-items:center;margin-top:14px;">
+          <span style="font-size:12px;color:var(--muted);">旋转方向：</span>
+          <button class="rot-btn" data-rot="0" onclick="setRotation(0)">0°</button>
+          <button class="rot-btn" data-rot="90" onclick="setRotation(90)">90°</button>
+          <button class="rot-btn" data-rot="180" onclick="setRotation(180)">180°</button>
+          <button class="rot-btn" data-rot="270" onclick="setRotation(270)">270°</button>
+          <label class="toggle-inline" style="margin-left:auto;">
+            <input type="checkbox" id="burnInShift" checked /> OLED 防烧屏微移
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Monitoring Sources + Wi-Fi Connection + Event Log -->
+    <div class="stack">
+      <div class="card">
+        <h2><span>AI 工具状态监控</span></h2>
+        <div class="status-list">
+          <div class="status-row">
+            <div>
+              <div>Antigravity 全局钩子</div>
+              <div class="sub" id="agySub">通过 ~/.gemini/config/hooks.json 零延迟上报</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="pill" id="agyPill">检测中</span>
+              <button id="btnInstallHook" style="padding:5px 10px;font-size:12px;" onclick="installHooks()">安装/刷新</button>
+            </div>
+          </div>
+          <div class="status-row">
+            <div>
+              <div>OpenAI Codex 会话监控</div>
+              <div class="sub" id="codexSub">实时监听 ~/.codex/sessions JSONL</div>
+            </div>
+            <span class="pill" id="codexPill">检测中</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span>同 Wi-Fi 内网连接（免数据线）</span></h2>
+        <div class="wifi-box" id="wifiInfo">
+          <div>局域网服务端：<span class="code" id="wsUrlText">ws://...</span></div>
+          <div style="margin-top:6px;">手机打开 App 后将通过 <b>UDP 自动发现</b> 连接本电脑，无需输入 IP。</div>
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+            <a id="apkDownloadLink" href="/download/app.apk" target="_blank">
+              <button class="primary" id="apkBtn" type="button">Wi-Fi 下载手机端 APK</button>
+            </a>
+            <a href="/eyes" target="_blank">
+              <button type="button">浏览器全屏打开眼睛页</button>
+            </a>
+          </div>
+          <div id="connectedPhonesList" style="margin-top:10px;font-size:12px;color:var(--muted);">
+            当前已连接手机：暂无
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span>实时状态事件流</span></h2>
+        <div class="log-box" id="eventLog">
+          <div class="log-line"><span class="t">--:--:--</span><span>等待 Antigravity 或 Codex 事件...</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      mood: 'idle',
+      manualOverride: null,
+      moodChangedAt: performance.now(),
+      config: {
+        offsetX: 0, offsetY: 0, scale: 1.0, eyeGap: 1.0,
+        rotation: 0, brightness: 0.72, burnInShift: true, completedDurationSec: 7
+      }
+    };
+
+    const showGuideEl = document.getElementById('showLensGuide');
+    const lensSvg = document.getElementById('lensGuideSvg');
+    showGuideEl.addEventListener('change', () => {
+      lensSvg.classList.toggle('hidden', !showGuideEl.checked);
+    });
+
+    function applyDashboardSnapshot(snap) {
+      if (!snap) return;
+      if (snap.mood && snap.mood !== state.mood) {
+        state.mood = snap.mood;
+        state.moodChangedAt = performance.now();
+        if (snap.mood === 'completed') anim.popEnergy = 1.0;
+        if (snap.mood === 'working') { anim.workStep = 0; anim.nextWorkStepAt = performance.now(); }
+      }
+      state.manualOverride = snap.manualOverride || null;
+      if (snap.config) {
+        state.config = { ...state.config, ...snap.config };
+        syncSlidersFromConfig();
+      }
+
+      // Mood badge
+      const moodMap = {
+        idle: ['常态待机（纯白双眼）', 'ok'],
+        working: ['工作中 · 忙碌动效', 'busy'],
+        completed: ['任务完成 · 开心笑眼', 'warn'],
+      };
+      const [mText, mClass] = moodMap[state.mood] || ['常态', 'ok'];
+      document.getElementById('moodText').textContent = state.manualOverride ? `${mText} [手动]` : mText;
+      document.getElementById('moodDot').className = `dot ${mClass}`;
+
+      // Buttons active state
+      document.getElementById('btnAuto').classList.toggle('active', !state.manualOverride && state.mood !== 'completed');
+      document.getElementById('btnIdle').classList.toggle('active', state.manualOverride === 'idle');
+      document.getElementById('btnWorking').classList.toggle('active', state.manualOverride === 'working');
+      document.getElementById('btnCompleted').classList.toggle('active', state.mood === 'completed');
+
+      // Phones
+      const pCount = snap.connectedPhoneCount || 0;
+      document.getElementById('phoneDot').className = `dot ${pCount > 0 ? 'ok' : ''}`;
+      document.getElementById('phoneCountText').textContent = pCount > 0 ? `已连 ${pCount} 台设备` : '手机未连接';
+      const phonesEl = document.getElementById('connectedPhonesList');
+      if (pCount > 0 && Array.isArray(snap.connectedPhones)) {
+        phonesEl.innerHTML = '已连接设备：' + snap.connectedPhones
+          .map(p => `<span class="code">${p.device || 'Phone'} (${p.ip})</span>`).join(' ');
+      } else {
+        phonesEl.textContent = '当前已连接手机：暂无（确保手机与电脑处于同一 Wi-Fi）';
+      }
+
+      // LAN info & APK
+      const lanIp = snap.lanIp || location.hostname;
+      const port = snap.httpPort || location.port || 18765;
+      document.getElementById('lanBadge').textContent = `Wi-Fi LAN: ${lanIp}:${port}`;
+      document.getElementById('wsUrlText').textContent = `ws://${lanIp}:${port}/ws`;
+      const apkBtn = document.getElementById('apkBtn');
+      if (snap.apkAvailable) {
+        apkBtn.textContent = `下载 APK (${snap.apkSizeMB} MB)`;
+        apkBtn.disabled = false;
+      } else {
+        apkBtn.textContent = 'APK 尚未构建';
+        apkBtn.disabled = true;
+      }
+
+      // Sources
+      const agyPill = document.getElementById('agyPill');
+      const activeSources = snap.activeSources || [];
+      if (activeSources.includes('antigravity')) {
+        agyPill.innerHTML = '<span class="dot busy"></span>工作中';
+      } else if (snap.hooksInstalled) {
+        agyPill.innerHTML = '<span class="dot ok"></span>已就绪';
+      } else {
+        agyPill.innerHTML = '<span class="dot warn"></span>未安装';
+      }
+
+      const codexPill = document.getElementById('codexPill');
+      if (activeSources.includes('codex')) {
+        codexPill.innerHTML = '<span class="dot busy"></span>工作中';
+      } else if (snap.codexDirExists) {
+        codexPill.innerHTML = '<span class="dot ok"></span>监听中';
+      } else {
+        codexPill.innerHTML = '<span class="dot"></span>未检测到目录';
+      }
+
+      // Event log
+      if (Array.isArray(snap.events) && snap.events.length > 0) {
+        const logEl = document.getElementById('eventLog');
+        logEl.innerHTML = snap.events.slice(0, 25).map(e =>
+          `<div class="log-line"><span class="t">${e.time}</span><span class="src">[${e.source}]</span><span class="ev">${e.event}</span><span>${e.detail || ''}</span></div>`
+        ).join('');
+      }
+    }
+
+    let draggingSlider = false;
+    function syncSlidersFromConfig() {
+      if (draggingSlider) return;
+      const c = state.config;
+      document.getElementById('offsetX').value = c.offsetX;
+      document.getElementById('offsetY').value = c.offsetY;
+      document.getElementById('scale').value = c.scale;
+      document.getElementById('eyeGap').value = c.eyeGap;
+      document.getElementById('brightness').value = c.brightness;
+      document.getElementById('completedDurationSec').value = c.completedDurationSec;
+      document.getElementById('burnInShift').checked = !!c.burnInShift;
+      updateSliderLabels();
+      document.querySelectorAll('.rot-btn').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.rot) === Number(c.rotation));
+      });
+    }
+
+    function updateSliderLabels() {
+      const c = state.config;
+      document.getElementById('valOffsetX').textContent = `${Math.round(c.offsetX * 100)}%`;
+      document.getElementById('valOffsetY').textContent = `${Math.round(c.offsetY * 100)}%`;
+      document.getElementById('valScale').textContent = `${Number(c.scale).toFixed(2)}x`;
+      document.getElementById('valEyeGap').textContent = `${Number(c.eyeGap).toFixed(2)}x`;
+      document.getElementById('valBrightness').textContent = `${Math.round(c.brightness * 100)}%`;
+      document.getElementById('valCompletedDur').textContent = `${Math.round(c.completedDurationSec)}s`;
+    }
+
+    let cfgDebounce = null;
+    function pushConfigPatch(patch) {
+      state.config = { ...state.config, ...patch };
+      updateSliderLabels();
+      clearTimeout(cfgDebounce);
+      cfgDebounce = setTimeout(() => {
+        fetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        }).catch(() => {});
+      }, 60);
+    }
+
+    ['offsetX', 'offsetY', 'scale', 'eyeGap', 'brightness', 'completedDurationSec'].forEach(id => {
+      const el = document.getElementById(id);
+      el.addEventListener('pointerdown', () => { draggingSlider = true; });
+      window.addEventListener('pointerup', () => { draggingSlider = false; });
+      el.addEventListener('input', () => {
+        pushConfigPatch({ [id]: parseFloat(el.value) });
+      });
+    });
+
+    document.getElementById('burnInShift').addEventListener('change', (e) => {
+      pushConfigPatch({ burnInShift: e.target.checked });
+    });
+
+    function setRotation(rot) {
+      pushConfigPatch({ rotation: rot });
+      document.querySelectorAll('.rot-btn').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.rot) === rot);
+      });
+    }
+
+    function resetCalibration() {
+      const def = { offsetX: 0.14, offsetY: 0.0, scale: 0.92, eyeGap: 1.0, rotation: 0 };
+      pushConfigPatch(def);
+      syncSlidersFromConfig();
+    }
+
+    function setOverride(m) {
+      fetch('/api/override', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mood: m }),
+      }).catch(() => {});
+    }
+
+    function installHooks() {
+      fetch('/api/install-hooks', { method: 'POST' })
+        .then(r => r.json())
+        .then(res => {
+          if (!res.ok) alert('安装失败: ' + (res.error || '未知错误'));
+        }).catch(() => {});
+    }
+
+    // Dashboard WebSocket
+    function connectDashWS() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}/ws?role=dashboard`);
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'dashboard' && msg.data) applyDashboardSnapshot(msg.data);
+        } catch {}
+      };
+      ws.onclose = () => setTimeout(connectDashWS, 1500);
+      ws.onerror = () => { try { ws.close(); } catch {} };
+    }
+    fetch('/api/state').then(r => r.json()).then(applyDashboardSnapshot).catch(() => {});
+    connectDashWS();
+
+    // ---------------- 1:1 Eyes Canvas Renderer ----------------
+    const canvas = document.getElementById('previewCanvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const anim = {
+      gazeX: 0, gazeY: 0, targetGazeX: 0, targetGazeY: 0,
+      nextGazeAt: performance.now() + 3000,
+      blink: 0, blinkState: 'open', blinkProgress: 0, doubleBlinkQueued: false,
+      nextBlinkAt: performance.now() + 2400,
+      workMix: 0, happyMix: 0, workStep: 0, nextWorkStepAt: 0, popEnergy: 0,
+    };
+
+    function resizePreview() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resizePreview);
+    resizePreview();
+
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    function drawRoundedEye(cx, cy, w, h, radius, slantTop, alpha) {
+      const halfW = w * 0.5, halfH = h * 0.5;
+      const r = clamp(radius, 2, Math.min(halfW, halfH));
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.beginPath();
+      ctx.roundRect(-halfW, -halfH, w, h, r);
+      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+      ctx.fill();
+      if (Math.abs(slantTop) > 0.005) {
+        ctx.fillStyle = '#000000';
+        ctx.beginPath();
+        const cut = h * 0.34 * Math.abs(slantTop);
+        if (slantTop > 0) {
+          ctx.moveTo(-halfW - 2, -halfH - 2);
+          ctx.lineTo(halfW + 2, -halfH - 2);
+          ctx.lineTo(halfW + 2, -halfH + cut);
+        } else {
+          ctx.moveTo(-halfW - 2, -halfH - 2);
+          ctx.lineTo(halfW + 2, -halfH - 2);
+          ctx.lineTo(-halfW - 2, -halfH + cut);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawHappyCrescent(cx, cy, w, h, thickness, alpha) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+      ctx.lineWidth = thickness;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const halfW = w * 0.46, archH = h * 0.34;
+      ctx.moveTo(-halfW, archH * 0.45);
+      ctx.quadraticCurveTo(0, -archH * 1.15, halfW, archH * 0.45);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawSparkle(cx, cy, size, alpha) {
+      if (alpha <= 0.01 || size <= 0.5) return;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+      ctx.beginPath();
+      const inner = size * 0.24;
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI) / 4;
+        const r = i % 2 === 0 ? size : inner;
+        if (i === 0) ctx.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
+        else ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    let lastFrame = performance.now();
+    function tick(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
+      lastFrame = now;
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width, h = rect.height;
+      const t = now / 1000;
+      const elapsedMood = (now - state.moodChangedAt) / 1000;
+      const mood = state.mood;
+      const c = state.config;
+
+      const smooth = 1 - Math.exp(-dt * 9.5);
+      anim.workMix = lerp(anim.workMix, mood === 'working' ? 1 : 0, smooth);
+      anim.happyMix = lerp(anim.happyMix, mood === 'completed' ? 1 : 0, smooth);
+      anim.popEnergy *= Math.exp(-dt * 5.2);
+
+      if (mood === 'idle') {
+        if (now >= anim.nextGazeAt) {
+          const r = Math.random();
+          if (r < 0.45) { anim.targetGazeX = 0; anim.targetGazeY = 0; }
+          else {
+            anim.targetGazeX = (Math.random() - 0.5) * 1.5;
+            anim.targetGazeY = (Math.random() - 0.5) * 0.6;
+          }
+          anim.nextGazeAt = now + 3200 + Math.random() * 4200;
+        }
+        if (anim.blinkState === 'open' && now >= anim.nextBlinkAt) {
+          anim.blinkState = 'closing'; anim.blinkProgress = 0;
+          anim.doubleBlinkQueued = Math.random() < 0.22;
+        }
+      } else if (mood === 'working') {
+        const cycle = elapsedMood % 4.4;
+        if (cycle < 3.0) {
+          if (now >= anim.nextWorkStepAt) {
+            const pos = [-0.75, -0.15, 0.55, 0.85, -0.65, 0.1, 0.7];
+            const idx = anim.workStep % pos.length;
+            anim.targetGazeX = pos[idx];
+            anim.targetGazeY = (anim.workStep % 4 < 2) ? -0.1 : 0.14;
+            anim.workStep++;
+            anim.nextWorkStepAt = now + 260 + (idx === 3 ? 140 : 0);
+          }
+        } else {
+          anim.targetGazeX = Math.sin(t * 3.8) * 0.35;
+          anim.targetGazeY = -0.45;
+        }
+        if (anim.blinkState === 'open' && now >= anim.nextBlinkAt) {
+          anim.blinkState = 'closing'; anim.blinkProgress = 0; anim.doubleBlinkQueued = false;
+        }
+      } else {
+        anim.targetGazeX = 0; anim.targetGazeY = 0;
+      }
+
+      if (anim.blinkState === 'closing') {
+        anim.blinkProgress += dt / 0.075;
+        if (anim.blinkProgress >= 1) { anim.blinkProgress = 1; anim.blinkState = 'opening'; }
+        anim.blink = anim.blinkProgress * anim.blinkProgress;
+      } else if (anim.blinkState === 'opening') {
+        anim.blinkProgress -= dt / 0.11;
+        if (anim.blinkProgress <= 0) {
+          anim.blinkProgress = 0; anim.blink = 0;
+          if (anim.doubleBlinkQueued) { anim.doubleBlinkQueued = false; anim.blinkState = 'closing'; }
+          else { anim.blinkState = 'open'; anim.nextBlinkAt = now + 2800 + Math.random() * 2800; }
+        } else {
+          anim.blink = anim.blinkProgress * anim.blinkProgress;
+        }
+      }
+
+      const gSmooth = 1 - Math.exp(-dt * (mood === 'working' ? 14.0 : 5.5));
+      anim.gazeX = lerp(anim.gazeX, anim.targetGazeX, gSmooth);
+      anim.gazeY = lerp(anim.gazeY, anim.targetGazeY, gSmooth);
+
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.translate(w * 0.5 + (c.offsetX || 0) * w, h * 0.5 + (c.offsetY || 0) * h);
+      ctx.rotate(((c.rotation || 0) * Math.PI) / 180);
+
+      const baseUnit = Math.min(w, h) * 0.34 * (c.scale || 1.0);
+      const eyeBaseW = baseUnit * 0.72;
+      const eyeBaseH = baseUnit * 0.94;
+      const gap = baseUnit * 1.18 * (c.eyeGap || 1.0);
+      const alpha = clamp(0.35 + (c.brightness || 0.72) * 0.65, 0.25, 1.0);
+
+      const idleBreathY = Math.sin(t * 1.55) * baseUnit * 0.018 * (1 - anim.workMix) * (1 - anim.happyMix);
+      const workBobY = Math.abs(Math.sin(t * 7.8)) * (-baseUnit * 0.045) * anim.workMix;
+      const workSquash = Math.sin(t * 7.8) * 0.045 * anim.workMix;
+      const happyWave = Math.max(0, Math.sin(elapsedMood * 5.2)) * Math.exp(-elapsedMood * 0.28);
+      const happyBounceY = (-baseUnit * 0.14 * happyWave - baseUnit * 0.08 * anim.popEnergy) * anim.happyMix;
+      const happyScale = 1 + (0.11 * anim.popEnergy + 0.05 * happyWave) * anim.happyMix;
+
+      const leftX = -gap * 0.5 + anim.gazeX * baseUnit * 0.24;
+      const rightX = gap * 0.5 + anim.gazeX * baseUnit * 0.24;
+      const commonY = anim.gazeY * baseUnit * 0.14 + idleBreathY + workBobY + happyBounceY;
+
+      const curW = eyeBaseW * lerp(1.0, 1.10, anim.blink) * (1 + workSquash) * happyScale;
+      const curH = eyeBaseH * lerp(1.0, 0.80, anim.workMix) * lerp(1.0, 0.06, anim.blink) * (1 - workSquash * 0.8) * happyScale;
+      const radius = Math.min(curW, curH) * 0.48;
+      const slant = anim.workMix * 0.65;
+
+      const normalAlpha = alpha * (1 - anim.happyMix);
+      if (normalAlpha > 0.01) {
+        drawRoundedEye(leftX, commonY, curW, curH, radius, slant, normalAlpha);
+        drawRoundedEye(rightX, commonY, curW, curH, radius, -slant, normalAlpha);
+      }
+
+      const happyAlpha = alpha * anim.happyMix;
+      if (happyAlpha > 0.01) {
+        const arcThick = baseUnit * 0.18 * happyScale;
+        drawHappyCrescent(leftX, commonY + baseUnit * 0.04, eyeBaseW * 1.12 * happyScale, eyeBaseH * 0.92 * happyScale, arcThick, happyAlpha);
+        drawHappyCrescent(rightX, commonY + baseUnit * 0.04, eyeBaseW * 1.12 * happyScale, eyeBaseH * 0.92 * happyScale, arcThick, happyAlpha);
+
+        const sparks = [
+          { x: -gap * 0.96, y: -eyeBaseH * 0.42, phase: 0.0, maxS: baseUnit * 0.15 },
+          { x:  gap * 0.96, y: -eyeBaseH * 0.46, phase: 1.4, maxS: baseUnit * 0.17 },
+          { x:  gap * 0.84, y:  eyeBaseH * 0.34, phase: 2.7, maxS: baseUnit * 0.11 },
+          { x: -gap * 0.82, y:  eyeBaseH * 0.32, phase: 3.9, maxS: baseUnit * 0.10 },
+        ];
+        for (const sp of sparks) {
+          const pulse = 0.5 + 0.5 * Math.sin(t * 5.2 + sp.phase);
+          drawSparkle(sp.x, sp.y + happyBounceY * 0.5, sp.maxS * (0.45 + 0.55 * pulse) * anim.happyMix, happyAlpha * (0.25 + 0.75 * pulse));
+        }
+      }
+
+      if (anim.workMix > 0.02) {
+        const dotBaseX = rightX + eyeBaseW * 0.68;
+        const dotBaseY = commonY - eyeBaseH * 0.48;
+        const dotR = baseUnit * 0.048;
+        for (let i = 0; i < 3; i++) {
+          const wave = Math.max(0, Math.sin(t * 7.5 - i * 0.85));
+          ctx.beginPath();
+          ctx.arc(dotBaseX + i * dotR * 3.1, dotBaseY - wave * dotR * 2.2, dotR * (0.85 + 0.25 * wave), 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255,255,255,${alpha * anim.workMix * (0.35 + 0.65 * wave)})`;
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

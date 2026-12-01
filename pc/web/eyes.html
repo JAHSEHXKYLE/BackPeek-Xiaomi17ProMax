@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Xiaomi Rear Eyes</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      background: #000000;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="eyesCanvas"></canvas>
+  <script>
+    (() => {
+      const canvas = document.getElementById('eyesCanvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      let mood = 'idle'; // idle | working | completed
+      let moodChangedAt = performance.now();
+      let config = {
+        offsetX: 0,
+        offsetY: 0,
+        scale: 1.0,
+        eyeGap: 1.0,
+        rotation: 0,
+        brightness: 0.85,
+        burnInShift: true,
+      };
+
+      // Smooth animated state
+      const anim = {
+        gazeX: 0,
+        gazeY: 0,
+        targetGazeX: 0,
+        targetGazeY: 0,
+        nextGazeAt: performance.now() + 3500,
+
+        blink: 0,          // 0 = open, 1 = closed
+        blinkState: 'open', // open | closing | opening
+        blinkProgress: 0,
+        doubleBlinkQueued: false,
+        nextBlinkAt: performance.now() + 2600,
+
+        // Morph weights (0..1)
+        workMix: 0,
+        happyMix: 0,
+
+        // Working sub-rhythm
+        workStep: 0,
+        nextWorkStepAt: 0,
+
+        // Completed pop bounce
+        popEnergy: 0,
+      };
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+        canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      function setMood(nextMood) {
+        if (!['idle', 'working', 'completed'].includes(nextMood)) return;
+        if (nextMood !== mood) {
+          mood = nextMood;
+          moodChangedAt = performance.now();
+          if (mood === 'completed') {
+            anim.popEnergy = 1.0;
+            anim.blinkState = 'open';
+            anim.blink = 0;
+          } else if (mood === 'working') {
+            anim.workStep = 0;
+            anim.nextWorkStepAt = performance.now();
+          } else {
+            anim.targetGazeX = 0;
+            anim.targetGazeY = 0;
+            anim.nextGazeAt = performance.now() + 3200;
+            // Soft blink when settling back to idle
+            anim.blinkState = 'closing';
+            anim.blinkProgress = 0;
+          }
+        }
+      }
+
+      // Connect WebSocket with auto-reconnect
+      function connectWS() {
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const url = `${proto}//${location.host}/ws?role=web_eyes&device=BrowserRearView`;
+        let ws;
+        try {
+          ws = new WebSocket(url);
+        } catch {
+          setTimeout(connectWS, 2000);
+          return;
+        }
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === 'state') {
+              if (msg.mood) setMood(msg.mood);
+              if (msg.config) config = { ...config, ...msg.config };
+            }
+          } catch {}
+        };
+        ws.onclose = () => setTimeout(connectWS, 1500);
+        ws.onerror = () => { try { ws.close(); } catch {} };
+      }
+      connectWS();
+
+      // Double-tap to toggle fullscreen
+      let lastTap = 0;
+      canvas.addEventListener('pointerdown', () => {
+        const now = performance.now();
+        if (now - lastTap < 320) {
+          if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          }
+        }
+        lastTap = now;
+      });
+
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+      function drawRoundedEye(cx, cy, w, h, radius, slantTop, alpha) {
+        const halfW = w * 0.5;
+        const halfH = h * 0.5;
+        const r = clamp(radius, 2, Math.min(halfW, halfH));
+        ctx.save();
+        ctx.translate(cx, cy);
+
+        // Clip rounded capsule
+        ctx.beginPath();
+        ctx.roundRect(-halfW, -halfH, w, h, r);
+        ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+        ctx.fill();
+
+        // Optional cute determined upper-lid slant when busy (carved in pure black)
+        if (Math.abs(slantTop) > 0.005) {
+          ctx.fillStyle = '#000000';
+          ctx.beginPath();
+          const cutDepth = h * 0.34 * Math.abs(slantTop);
+          if (slantTop > 0) {
+            // Left eye: right-inner side dips down
+            ctx.moveTo(-halfW - 2, -halfH - 2);
+            ctx.lineTo(halfW + 2, -halfH - 2);
+            ctx.lineTo(halfW + 2, -halfH + cutDepth);
+            ctx.lineTo(-halfW - 2, -halfH - 2);
+          } else {
+            // Right eye: left-inner side dips down
+            ctx.moveTo(-halfW - 2, -halfH - 2);
+            ctx.lineTo(halfW + 2, -halfH - 2);
+            ctx.lineTo(-halfW - 2, -halfH + cutDepth);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawHappyCrescentEye(cx, cy, w, h, thickness, alpha) {
+        // Thick, plump, adorable upturned smiling arc (^ ^)
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+        ctx.lineWidth = thickness;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        const halfW = w * 0.46;
+        const archH = h * 0.34;
+        ctx.moveTo(-halfW, archH * 0.45);
+        ctx.quadraticCurveTo(0, -archH * 1.15, halfW, archH * 0.45);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawSparkle(cx, cy, size, alpha) {
+        if (alpha <= 0.01 || size <= 0.5) return;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+        ctx.beginPath();
+        const inner = size * 0.24;
+        for (let i = 0; i < 8; i++) {
+          const ang = (i * Math.PI) / 4;
+          const r = i % 2 === 0 ? size : inner;
+          const x = Math.cos(ang) * r;
+          const y = Math.sin(ang) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      let lastTime = performance.now();
+
+      function frame(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const t = now / 1000;
+        const elapsedMood = (now - moodChangedAt) / 1000;
+
+        // Smooth morph weights
+        const smooth = 1 - Math.exp(-dt * 9.5);
+        anim.workMix = lerp(anim.workMix, mood === 'working' ? 1 : 0, smooth);
+        anim.happyMix = lerp(anim.happyMix, mood === 'completed' ? 1 : 0, smooth);
+        anim.popEnergy *= Math.exp(-dt * 5.2);
+
+        // Idle / Working gaze & blinking behavior
+        if (mood === 'idle') {
+          if (now >= anim.nextGazeAt) {
+            const roll = Math.random();
+            if (roll < 0.45) {
+              anim.targetGazeX = 0;
+              anim.targetGazeY = 0;
+            } else if (roll < 0.72) {
+              anim.targetGazeX = (Math.random() > 0.5 ? 1 : -1) * (0.45 + Math.random() * 0.45);
+              anim.targetGazeY = (Math.random() - 0.5) * 0.3;
+            } else {
+              anim.targetGazeX = (Math.random() - 0.5) * 0.7;
+              anim.targetGazeY = -0.35 + Math.random() * 0.55;
+            }
+            anim.nextGazeAt = now + 3200 + Math.random() * 4800;
+          }
+          // Natural blink
+          if (anim.blinkState === 'open' && now >= anim.nextBlinkAt) {
+            anim.blinkState = 'closing';
+            anim.blinkProgress = 0;
+            anim.doubleBlinkQueued = Math.random() < 0.22;
+          }
+        } else if (mood === 'working') {
+          // Energetic scanning + brief thinking rhythm
+          const cycle = elapsedMood % 4.4;
+          if (cycle < 3.0) {
+            // Brisk left-to-right scanning lines
+            if (now >= anim.nextWorkStepAt) {
+              const positions = [-0.75, -0.15, 0.55, 0.85, -0.65, 0.1, 0.7];
+              const idx = anim.workStep % positions.length;
+              anim.targetGazeX = positions[idx];
+              anim.targetGazeY = (anim.workStep % 4 < 2) ? -0.1 : 0.14;
+              anim.workStep++;
+              anim.nextWorkStepAt = now + 260 + (idx === 3 ? 140 : 0);
+            }
+          } else {
+            // Brief cute thinking look-up
+            anim.targetGazeX = Math.sin(t * 3.8) * 0.35;
+            anim.targetGazeY = -0.45;
+          }
+          if (anim.blinkState === 'open' && now >= anim.nextBlinkAt) {
+            anim.blinkState = 'closing';
+            anim.blinkProgress = 0;
+            anim.doubleBlinkQueued = false;
+          }
+        } else {
+          // Completed: centered happy gaze
+          anim.targetGazeX = 0;
+          anim.targetGazeY = 0;
+        }
+
+        // Advance blink animation
+        if (anim.blinkState === 'closing') {
+          anim.blinkProgress += dt / 0.075;
+          if (anim.blinkProgress >= 1) {
+            anim.blinkProgress = 1;
+            anim.blinkState = 'opening';
+          }
+          anim.blink = anim.blinkProgress * anim.blinkProgress;
+        } else if (anim.blinkState === 'opening') {
+          anim.blinkProgress -= dt / 0.11;
+          if (anim.blinkProgress <= 0) {
+            anim.blinkProgress = 0;
+            anim.blink = 0;
+            if (anim.doubleBlinkQueued) {
+              anim.doubleBlinkQueued = false;
+              anim.blinkState = 'closing';
+            } else {
+              anim.blinkState = 'open';
+              anim.nextBlinkAt = now + (mood === 'working' ? 3200 : 2800) + Math.random() * 2800;
+            }
+          } else {
+            anim.blink = anim.blinkProgress * anim.blinkProgress;
+          }
+        }
+
+        const gazeSpeed = mood === 'working' ? 14.0 : 5.5;
+        const gSmooth = 1 - Math.exp(-dt * gazeSpeed);
+        anim.gazeX = lerp(anim.gazeX, anim.targetGazeX, gSmooth);
+        anim.gazeY = lerp(anim.gazeY, anim.targetGazeY, gSmooth);
+
+        // Clear to true OLED black
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.save();
+        const cx = w * 0.5 + (config.offsetX || 0) * w;
+        const cy = h * 0.5 + (config.offsetY || 0) * h;
+        const burnX = config.burnInShift ? Math.sin(t * 0.045) * 3.5 : 0;
+        const burnY = config.burnInShift ? Math.cos(t * 0.032) * 2.5 : 0;
+
+        ctx.translate(cx + burnX, cy + burnY);
+        ctx.rotate(((config.rotation || 0) * Math.PI) / 180);
+
+        const baseUnit = Math.min(w, h) * 0.34 * (config.scale || 1.0);
+        const eyeBaseW = baseUnit * 0.72;
+        const eyeBaseH = baseUnit * 0.94;
+        const gap = baseUnit * 1.18 * (config.eyeGap || 1.0);
+        const alpha = clamp(0.35 + (config.brightness || 0.72) * 0.65, 0.25, 1.0);
+
+        // Organic idle breath + busy bob + completed happy bounce
+        const idleBreathY = Math.sin(t * 1.55) * baseUnit * 0.018 * (1 - anim.workMix) * (1 - anim.happyMix);
+        const workBobY = Math.abs(Math.sin(t * 7.8)) * (-baseUnit * 0.045) * anim.workMix;
+        const workSquash = Math.sin(t * 7.8) * 0.045 * anim.workMix;
+
+        // Happy double bounce wave
+        const happyWave = Math.max(0, Math.sin(elapsedMood * 5.2)) * Math.exp(-elapsedMood * 0.28);
+        const happyBounceY = (-baseUnit * 0.14 * happyWave - baseUnit * 0.08 * anim.popEnergy) * anim.happyMix;
+        const happyScale = 1 + (0.11 * anim.popEnergy + 0.05 * happyWave) * anim.happyMix;
+
+        const gazePxX = anim.gazeX * baseUnit * 0.24;
+        const gazePxY = anim.gazeY * baseUnit * 0.14;
+
+        const blinkScaleY = lerp(1.0, 0.06, anim.blink);
+        const blinkScaleX = lerp(1.0, 1.10, anim.blink);
+
+        // Left & Right eye subtle 3D parallax when looking sideways
+        const leftBoost = 1 + clamp(-anim.gazeX, -0.3, 0.3) * 0.07;
+        const rightBoost = 1 + clamp(anim.gazeX, -0.3, 0.3) * 0.07;
+
+        const leftX = -gap * 0.5 + gazePxX;
+        const rightX = gap * 0.5 + gazePxX;
+        const commonY = gazePxY + idleBreathY + workBobY + happyBounceY;
+
+        // Eye shape dimensions
+        const curW = eyeBaseW * blinkScaleX * (1 + workSquash) * happyScale;
+        const curH = eyeBaseH * lerp(1.0, 0.80, anim.workMix) * blinkScaleY * (1 - workSquash * 0.8) * happyScale;
+        const radius = Math.min(curW, curH) * 0.48;
+        const slant = anim.workMix * 0.65;
+
+        // Render normal / busy eyes vs happy crescent eyes with smooth crossfade
+        const normalAlpha = alpha * (1 - anim.happyMix);
+        if (normalAlpha > 0.01) {
+          drawRoundedEye(leftX, commonY, curW * leftBoost, curH * leftBoost, radius, slant, normalAlpha);
+          drawRoundedEye(rightX, commonY, curW * rightBoost, curH * rightBoost, radius, -slant, normalAlpha);
+        }
+
+        const happyAlpha = alpha * anim.happyMix;
+        if (happyAlpha > 0.01) {
+          const arcThick = baseUnit * 0.18 * happyScale;
+          const arcW = eyeBaseW * 1.12 * happyScale;
+          const arcH = eyeBaseH * 0.92 * happyScale;
+          drawHappyCrescentEye(leftX, commonY + baseUnit * 0.04, arcW, arcH, arcThick, happyAlpha);
+          drawHappyCrescentEye(rightX, commonY + baseUnit * 0.04, arcW, arcH, arcThick, happyAlpha);
+
+          // Minimalist pure-white sparkles around the happy eyes
+          const sparks = [
+            { x: -gap * 0.96, y: -eyeBaseH * 0.42, phase: 0.0, maxS: baseUnit * 0.15 },
+            { x:  gap * 0.96, y: -eyeBaseH * 0.46, phase: 1.4, maxS: baseUnit * 0.17 },
+            { x:  gap * 0.84, y:  eyeBaseH * 0.34, phase: 2.7, maxS: baseUnit * 0.11 },
+            { x: -gap * 0.82, y:  eyeBaseH * 0.32, phase: 3.9, maxS: baseUnit * 0.10 },
+          ];
+          for (const sp of sparks) {
+            const pulse = 0.5 + 0.5 * Math.sin(t * 5.2 + sp.phase);
+            const sSize = sp.maxS * (0.45 + 0.55 * pulse) * anim.happyMix;
+            const sAlpha = happyAlpha * (0.25 + 0.75 * pulse);
+            drawSparkle(sp.x, sp.y + happyBounceY * 0.5, sSize, sAlpha);
+          }
+        }
+
+        // Minimalist pure-white busy rhythm dots (ONLY visible during working!)
+        if (anim.workMix > 0.02) {
+          const dotBaseX = rightX + eyeBaseW * 0.68;
+          const dotBaseY = commonY - eyeBaseH * 0.48;
+          const dotR = baseUnit * 0.048;
+          const dotSpacing = dotR * 3.1;
+          for (let i = 0; i < 3; i++) {
+            const wave = Math.max(0, Math.sin(t * 7.5 - i * 0.85));
+            const dy = -wave * dotR * 2.2;
+            const dAlpha = alpha * anim.workMix * (0.35 + 0.65 * wave);
+            ctx.beginPath();
+            ctx.arc(dotBaseX + i * dotSpacing, dotBaseY + dy, dotR * (0.85 + 0.25 * wave), 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255,255,255,${dAlpha})`;
+            ctx.fill();
+          }
+        }
+
+        ctx.restore();
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

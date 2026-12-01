@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Cute minimalist pair of white eyes -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,36 L34,36 C39.5,36 44,40.5 44,46 L44,62 C44,67.5 39.5,72 34,72 C28.5,72 24,67.5 24,62 L24,46 C24,40.5 28.5,36 34,36 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M74,36 C79.5,36 84,40.5 84,46 L84,62 C84,67.5 79.5,72 74,72 C68.5,72 64,67.5 64,62 L64,46 C64,40.5 68.5,36 74,36 Z" />
+</vector>
