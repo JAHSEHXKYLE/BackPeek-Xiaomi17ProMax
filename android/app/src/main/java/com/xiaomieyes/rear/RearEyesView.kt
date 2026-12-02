@@ -6,15 +6,18 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
+import androidx.core.content.ContextCompat
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -38,6 +41,17 @@ class RearEyesView @JvmOverloads constructor(
     private var safeInsetTop = 0f
     private var safeInsetRight = 0f
     private var safeInsetBottom = 0f
+    private var renderPaused = false
+    private var activeSources: List<String> = emptyList()
+    private var lastNonEmptySources: List<String> = emptyList()
+    private var logoMix = 0f
+
+    private val agyLogoDrawable: Drawable? by lazy {
+        ContextCompat.getDrawable(context, R.drawable.ic_logo_antigravity)?.mutate()
+    }
+    private val codexLogoDrawable: Drawable? by lazy {
+        ContextCompat.getDrawable(context, R.drawable.ic_logo_codex)?.mutate()
+    }
 
     // Smooth animation state
     private var lastFrameMs: Long = SystemClock.uptimeMillis()
@@ -55,6 +69,7 @@ class RearEyesView @JvmOverloads constructor(
 
     private var workMix = 0f
     private var happyMix = 0f
+    private var attentionMix = 0f
     private var workStep = 0
     private var nextWorkStepMs = 0L
     private var popEnergy = 0f
@@ -72,6 +87,11 @@ class RearEyesView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
+    }
+    private val overflowTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.LEFT
+        isFakeBoldText = true
     }
     private val tempRect = RectF()
     private val tempPath = Path()
@@ -98,6 +118,12 @@ class RearEyesView @JvmOverloads constructor(
                 workStep = 0
                 nextWorkStepMs = now
             }
+            EyeMood.NEEDS_ACTION -> {
+                targetGazeX = 0.22f
+                targetGazeY = -0.18f
+                blinkPhase = 0
+                blink = 0f
+            }
             EyeMood.IDLE -> {
                 targetGazeX = 0f
                 targetGazeY = 0f
@@ -115,6 +141,14 @@ class RearEyesView @JvmOverloads constructor(
         postInvalidateOnAnimation()
     }
 
+    fun setActiveSources(sources: List<String>) {
+        activeSources = sources
+        if (sources.isNotEmpty()) {
+            lastNonEmptySources = sources
+        }
+        postInvalidateOnAnimation()
+    }
+
     fun setSafeCutoutInsets(left: Int, top: Int, right: Int, bottom: Int) {
         safeInsetLeft = left.toFloat().coerceAtLeast(0f)
         safeInsetTop = top.toFloat().coerceAtLeast(0f)
@@ -123,7 +157,22 @@ class RearEyesView @JvmOverloads constructor(
         postInvalidateOnAnimation()
     }
 
+    fun setRenderPaused(paused: Boolean) {
+        if (renderPaused == paused) return
+        renderPaused = paused
+        if (!paused) {
+            lastFrameMs = SystemClock.uptimeMillis()
+            postInvalidateOnAnimation()
+        } else {
+            invalidate()
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
+        if (renderPaused) {
+            canvas.drawColor(Color.BLACK)
+            return
+        }
         val now = SystemClock.uptimeMillis()
         val dt = ((now - lastFrameMs) / 1000f).coerceIn(0.001f, 0.05f)
         lastFrameMs = now
@@ -180,12 +229,13 @@ class RearEyesView @JvmOverloads constructor(
         val blinkScaleY = lerp(1.0f, 0.06f, blink)
         val blinkScaleX = lerp(1.0f, 1.10f, blink)
 
-        val leftBoost = 1f + (-gazeX).coerceIn(-0.3f, 0.3f) * 0.07f
-        val rightBoost = 1f + gazeX.coerceIn(-0.3f, 0.3f) * 0.07f
+        val leftBoost = (1f + (-gazeX).coerceIn(-0.3f, 0.3f) * 0.07f) * lerp(1f, 1.14f, attentionMix)
+        val rightBoost = (1f + gazeX.coerceIn(-0.3f, 0.3f) * 0.07f) * lerp(1f, 0.84f, attentionMix)
 
         val leftX = -gap * 0.5f + gazePxX
         val rightX = gap * 0.5f + gazePxX
-        val commonY = gazePxY + idleBreathY + workBobY + happyBounceY
+        val attentionBob = sin(t * 3.0f) * baseUnit * 0.03f * attentionMix
+        val commonY = gazePxY + idleBreathY + workBobY + happyBounceY + attentionBob
 
         val curW = eyeBaseW * blinkScaleX * (1f + workSquash) * happyScale
         val curH = eyeBaseH * lerp(1.0f, 0.80f, workMix) * blinkScaleY * (1f - workSquash * 0.8f) * happyScale
@@ -231,13 +281,94 @@ class RearEyesView @JvmOverloads constructor(
         }
 
         canvas.restore()
+
+        // 4) Minimalist monochrome active software logo (Antigravity / Codex) at customizable position
+        drawAppLogos(canvas, safeCenterX, safeCenterY, safeW, safeH, burnX, burnY, t, alphaFloat)
+
         postInvalidateOnAnimation()
+    }
+
+    private fun drawAppLogos(
+        canvas: Canvas,
+        safeCenterX: Float,
+        safeCenterY: Float,
+        safeW: Float,
+        safeH: Float,
+        burnX: Float,
+        burnY: Float,
+        t: Float,
+        baseAlpha: Float,
+    ) {
+        if (logoMix <= 0.01f) return
+        val list = if (activeSources.isNotEmpty()) activeSources else lastNonEmptySources
+        if (list.isEmpty()) return
+
+        val breath = if (mood == EyeMood.WORKING) (0.82f + 0.18f * sin(t * 3.2f)) else 1.0f
+        val alphaInt = (baseAlpha * logoMix * breath * 255f).roundToInt().coerceIn(0, 255)
+        if (alphaInt <= 2) return
+
+        canvas.save()
+        canvas.translate(safeCenterX + burnX, safeCenterY + burnY)
+        canvas.rotate(config.rotation.toFloat())
+
+        val rot90 = (config.rotation % 180) != 0
+        val rw = if (rot90) safeH else safeW
+        val rh = if (rot90) safeW else safeH
+
+        val visibleList = list.take(4)
+        val overflowCount = (list.size - visibleList.size).coerceAtLeast(0)
+        val crowdScale = if (visibleList.size >= 3) 0.88f else 1.0f
+        val logoSize = (min(rw, rh) * 0.145f * config.logoScale * crowdScale).roundToInt().coerceAtLeast(16)
+        val logoGap = (logoSize * if (visibleList.size >= 3) 0.20f else 0.26f).roundToInt()
+
+        overflowTextPaint.textSize = logoSize * 0.56f
+        overflowTextPaint.alpha = alphaInt
+        val overflowText = if (overflowCount > 0) "+$overflowCount" else ""
+        val extraWidth = if (overflowCount > 0) {
+            logoGap + overflowTextPaint.measureText(overflowText).roundToInt()
+        } else 0
+        val totalWidth = visibleList.size * logoSize + (visibleList.size - 1).coerceAtLeast(0) * logoGap + extraWidth
+
+        val edgePad = (logoSize * 0.18f).roundToInt()
+        val minX = (-rw * 0.5f).roundToInt() + edgePad
+        val maxX = ((rw * 0.5f).roundToInt() - edgePad - totalWidth).coerceAtLeast(minX)
+        val rawX = (-rw * 0.5f + config.logoX.coerceIn(0f, 0.92f) * rw).roundToInt()
+        val startX = rawX.coerceIn(minX, maxX)
+
+        val minY = (-rh * 0.5f).roundToInt() + edgePad
+        val maxY = ((rh * 0.5f).roundToInt() - edgePad - logoSize).coerceAtLeast(minY)
+        val rawY = (-rh * 0.5f + config.logoY.coerceIn(0f, 0.90f) * rh).roundToInt()
+        val startY = rawY.coerceIn(minY, maxY)
+
+        visibleList.forEachIndexed { idx, src ->
+            val drawable = when (src) {
+                "antigravity" -> agyLogoDrawable
+                "codex" -> codexLogoDrawable
+                else -> null
+            } ?: return@forEachIndexed
+
+            val left = startX + idx * (logoSize + logoGap)
+            drawable.setBounds(left, startY, left + logoSize, startY + logoSize)
+            drawable.alpha = alphaInt
+            drawable.draw(canvas)
+        }
+
+        if (overflowCount > 0) {
+            val tx = (startX + visibleList.size * (logoSize + logoGap)).toFloat()
+            val fm = overflowTextPaint.fontMetrics
+            val baseline = startY + logoSize * 0.5f - (fm.ascent + fm.descent) * 0.5f
+            canvas.drawText(overflowText, tx, baseline, overflowTextPaint)
+        }
+        canvas.restore()
     }
 
     private fun updateAnimation(now: Long, dt: Float, t: Float, elapsedMood: Float) {
         val smooth = 1f - exp(-dt * 9.5f)
         workMix = lerp(workMix, if (mood == EyeMood.WORKING) 1f else 0f, smooth)
         happyMix = lerp(happyMix, if (mood == EyeMood.COMPLETED) 1f else 0f, smooth)
+        attentionMix = lerp(attentionMix, if (mood == EyeMood.NEEDS_ACTION) 1f else 0f, smooth)
+        val wantLogo = config.showAppLogo && activeSources.isNotEmpty()
+        logoMix = lerp(logoMix, if (wantLogo) 1f else 0f, smooth)
         popEnergy *= exp(-dt * 5.2f)
 
         when (mood) {
@@ -281,6 +412,15 @@ class RearEyesView @JvmOverloads constructor(
                     targetGazeX = sin(t * 3.8f) * 0.35f
                     targetGazeY = -0.45f
                 }
+                if (blinkPhase == 0 && now >= nextBlinkMs) {
+                    blinkPhase = 1
+                    blinkProgress = 0f
+                    doubleBlinkQueued = false
+                }
+            }
+            EyeMood.NEEDS_ACTION -> {
+                targetGazeX = sin(t * 1.8f) * 0.28f
+                targetGazeY = -0.16f
                 if (blinkPhase == 0 && now >= nextBlinkMs) {
                     blinkPhase = 1
                     blinkProgress = 0f

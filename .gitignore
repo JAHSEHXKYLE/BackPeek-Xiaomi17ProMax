@@ -6,6 +6,7 @@ __pycache__/
 
 # Android / Gradle build intermediates & local machine paths
 android/.gradle/
+android/.kotlin/
 android/build/
 android/app/build/
 android/.idea/

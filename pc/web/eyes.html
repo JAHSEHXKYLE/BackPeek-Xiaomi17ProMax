@@ -31,6 +31,8 @@
       const ctx = canvas.getContext('2d', { alpha: false });
 
       let mood = 'idle'; // idle | working | completed
+      let displaySources = []; // ['antigravity', 'codex']
+      let lastNonEmptySources = [];
       let moodChangedAt = performance.now();
       let config = {
         offsetX: 0,
@@ -40,7 +42,14 @@
         rotation: 0,
         brightness: 0.85,
         burnInShift: true,
+        showAppLogo: true,
+        logoX: 0.06,
+        logoY: 0.08,
+        logoScale: 1.0,
       };
+
+      const AGY_PATH = new Path2D('M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z');
+      const CODEX_PATH = new Path2D('M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z');
 
       // Smooth animated state
       const anim = {
@@ -59,6 +68,8 @@
         // Morph weights (0..1)
         workMix: 0,
         happyMix: 0,
+        attentionMix: 0,
+        logoMix: 0,
 
         // Working sub-rhythm
         workStep: 0,
@@ -78,7 +89,7 @@
       resize();
 
       function setMood(nextMood) {
-        if (!['idle', 'working', 'completed'].includes(nextMood)) return;
+        if (!['idle', 'working', 'completed', 'needs_action'].includes(nextMood)) return;
         if (nextMood !== mood) {
           mood = nextMood;
           moodChangedAt = performance.now();
@@ -89,6 +100,11 @@
           } else if (mood === 'working') {
             anim.workStep = 0;
             anim.nextWorkStepAt = performance.now();
+          } else if (mood === 'needs_action') {
+            anim.targetGazeX = 0.22;
+            anim.targetGazeY = -0.18;
+            anim.blinkState = 'open';
+            anim.blink = 0;
           } else {
             anim.targetGazeX = 0;
             anim.targetGazeY = 0;
@@ -116,6 +132,10 @@
             const msg = JSON.parse(ev.data);
             if (msg.type === 'state') {
               if (msg.mood) setMood(msg.mood);
+              if (Array.isArray(msg.displaySources)) {
+                displaySources = msg.displaySources;
+                if (displaySources.length > 0) lastNonEmptySources = displaySources;
+              }
               if (msg.config) config = { ...config, ...msg.config };
             }
           } catch {}
@@ -213,6 +233,49 @@
         ctx.restore();
       }
 
+      function drawAppLogos(safeW, safeH, t, alpha) {
+        const wantLogo = config.showAppLogo !== false && displaySources.length > 0;
+        if (anim.logoMix <= 0.01 && !wantLogo) return;
+        const list = displaySources.length > 0 ? displaySources : lastNonEmptySources;
+        if (!list.length) return;
+
+        const visible = list.slice(0, 4);
+        const overflow = list.length - visible.length;
+        const crowdScale = visible.length >= 3 ? 0.88 : 1.0;
+        const size = Math.min(safeW, safeH) * 0.145 * (config.logoScale || 1.0) * crowdScale;
+        const gap = size * (visible.length >= 3 ? 0.20 : 0.26);
+        const extraW = overflow > 0 ? (gap + size * 0.85) : 0;
+        const totalW = visible.length * size + Math.max(0, visible.length - 1) * gap + extraW;
+        const pad = size * 0.18;
+        const rawX = -safeW * 0.5 + clamp(config.logoX ?? 0.06, 0, 0.92) * safeW;
+        const startX = clamp(rawX, -safeW * 0.5 + pad, Math.max(-safeW * 0.5 + pad, safeW * 0.5 - pad - totalW));
+        const rawY = -safeH * 0.5 + clamp(config.logoY ?? 0.08, 0, 0.90) * safeH;
+        const startY = clamp(rawY, -safeH * 0.5 + pad, Math.max(-safeH * 0.5 + pad, safeH * 0.5 - pad - size));
+        const breath = mood === 'working' ? (0.82 + 0.18 * Math.sin(t * 3.2)) : 1.0;
+        const logoAlpha = alpha * anim.logoMix * breath;
+        if (logoAlpha <= 0.01) return;
+
+        visible.forEach((src, idx) => {
+          ctx.save();
+          ctx.translate(startX + idx * (size + gap), startY);
+          ctx.fillStyle = `rgba(255,255,255,${logoAlpha})`;
+          if (src === 'antigravity') {
+            ctx.scale(size / 113, size / 113);
+            ctx.fill(AGY_PATH);
+          } else if (src === 'codex') {
+            ctx.scale(size / 24, size / 24);
+            ctx.fill(CODEX_PATH);
+          }
+          ctx.restore();
+        });
+        if (overflow > 0) {
+          ctx.fillStyle = `rgba(255,255,255,${logoAlpha})`;
+          ctx.font = `600 ${Math.round(size * 0.55)}px "Segoe UI", sans-serif`;
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`+${overflow}`, startX + visible.length * (size + gap), startY + size * 0.52);
+        }
+      }
+
       let lastTime = performance.now();
 
       function frame(now) {
@@ -228,6 +291,9 @@
         const smooth = 1 - Math.exp(-dt * 9.5);
         anim.workMix = lerp(anim.workMix, mood === 'working' ? 1 : 0, smooth);
         anim.happyMix = lerp(anim.happyMix, mood === 'completed' ? 1 : 0, smooth);
+        anim.attentionMix = lerp(anim.attentionMix, mood === 'needs_action' ? 1 : 0, smooth);
+        const wantLogo = config.showAppLogo !== false && displaySources.length > 0;
+        anim.logoMix = lerp(anim.logoMix, wantLogo ? 1 : 0, smooth);
         anim.popEnergy *= Math.exp(-dt * 5.2);
 
         // Idle / Working gaze & blinking behavior
@@ -270,6 +336,14 @@
             anim.targetGazeX = Math.sin(t * 3.8) * 0.35;
             anim.targetGazeY = -0.45;
           }
+          if (anim.blinkState === 'open' && now >= anim.nextBlinkAt) {
+            anim.blinkState = 'closing';
+            anim.blinkProgress = 0;
+            anim.doubleBlinkQueued = false;
+          }
+        } else if (mood === 'needs_action') {
+          anim.targetGazeX = Math.sin(t * 1.8) * 0.28;
+          anim.targetGazeY = -0.16;
           if (anim.blinkState === 'open' && now >= anim.nextBlinkAt) {
             anim.blinkState = 'closing';
             anim.blinkProgress = 0;
@@ -346,13 +420,14 @@
         const blinkScaleY = lerp(1.0, 0.06, anim.blink);
         const blinkScaleX = lerp(1.0, 1.10, anim.blink);
 
-        // Left & Right eye subtle 3D parallax when looking sideways
-        const leftBoost = 1 + clamp(-anim.gazeX, -0.3, 0.3) * 0.07;
-        const rightBoost = 1 + clamp(anim.gazeX, -0.3, 0.3) * 0.07;
+        // Left & Right eye subtle 3D parallax + curious asymmetry on needs_action
+        const leftBoost = (1 + clamp(-anim.gazeX, -0.3, 0.3) * 0.07) * lerp(1.0, 1.14, anim.attentionMix);
+        const rightBoost = (1 + clamp(anim.gazeX, -0.3, 0.3) * 0.07) * lerp(1.0, 0.84, anim.attentionMix);
+        const attentionBob = Math.sin(t * 3.0) * baseUnit * 0.03 * anim.attentionMix;
 
         const leftX = -gap * 0.5 + gazePxX;
         const rightX = gap * 0.5 + gazePxX;
-        const commonY = gazePxY + idleBreathY + workBobY + happyBounceY;
+        const commonY = gazePxY + idleBreathY + workBobY + happyBounceY + attentionBob;
 
         // Eye shape dimensions
         const curW = eyeBaseW * blinkScaleX * (1 + workSquash) * happyScale;
@@ -408,6 +483,15 @@
         }
 
         ctx.restore();
+
+        // Draw active app monochrome logo (respects rotation + burn-in shift)
+        ctx.save();
+        ctx.translate(w * 0.5 + burnX, h * 0.5 + burnY);
+        ctx.rotate(((config.rotation || 0) * Math.PI) / 180);
+        const rot90 = ((config.rotation || 0) % 180) !== 0;
+        drawAppLogos(rot90 ? h : w, rot90 ? w : h, t, alpha);
+        ctx.restore();
+
         requestAnimationFrame(frame);
       }
 

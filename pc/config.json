@@ -1,0 +1,15 @@
+{
+  "offsetX": 0.0,
+  "offsetY": 0.0,
+  "scale": 1.0,
+  "eyeGap": 1.15,
+  "rotation": 0,
+  "brightness": 0.72,
+  "burnInShift": true,
+  "showAppLogo": true,
+  "logoX": 0.0,
+  "logoY": 0.0,
+  "logoScale": 0.7,
+  "completedDurationSec": 7.0,
+  "staleTimeoutSec": 420.0
+}

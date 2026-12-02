@@ -1,10 +1,12 @@
 package com.xiaomieyes.rear
 
+import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.util.TypedValue
@@ -13,54 +15,90 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import rikka.shizuku.Shizuku
 
 /**
- * Clean minimalist companion home screen on main display:
- *  - Live embedded preview of the cute white eyes
- *  - Detected rear display hardware status (e.g. Display 1, 976x596, lit/dim/off)
+ * Companion home screen on main display:
+ *  - Live embedded preview of the cute white eyes + active agent logo
+ *  - Human-in-the-loop Agent Interaction & Remote Reply card (Antigravity / Codex)
+ *  - 1-tap no-root Rear Screen launch + Wake + Restore Xiaomi Rear Screen
+ *  - Always-On Guard, Rear Proximity Cover Auto-Sleep, Xiaomi Super Island, Linear Motor Haptics
  *  - Same-Wi-Fi LAN connection status (UDP auto-discovery + manual IP fallback)
- *  - 1-tap no-root Rear Screen launch + Wake Rear Screen + Restore Xiaomi Rear Screen
  */
 class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val SHIZUKU_REQ_CODE = 1001
+        private const val NOTIF_REQ_CODE = 1002
         private const val SHIZUKU_PKG = "moe.shizuku.privileged.api"
     }
 
     private lateinit var previewEyes: RearEyesView
     private lateinit var tvConnStatus: TextView
     private lateinit var tvMoodStatus: TextView
+    private lateinit var tvGuardStatus: TextView
+    private lateinit var tvIslandStatus: TextView
     private lateinit var tvShizukuStatus: TextView
     private lateinit var tvLaunchHint: TextView
     private lateinit var etHost: EditText
     private lateinit var etPort: EditText
     private lateinit var btnShizukuAction: Button
+    private lateinit var btnIslandSettings: Button
+    private lateinit var swAlwaysOn: SwitchCompat
+    private lateinit var swCoverProtect: SwitchCompat
+    private lateinit var swSuperIsland: SwitchCompat
+    private lateinit var swHaptics: SwitchCompat
+
+    // Human-in-the-loop interaction & reply views
+    private lateinit var interactionCard: LinearLayout
+    private lateinit var tvInteractionTitle: TextView
+    private lateinit var tvInteractionBody: TextView
+    private lateinit var optionsContainer: LinearLayout
+    private lateinit var optionsScroll: HorizontalScrollView
+    private lateinit var etReplyInput: EditText
+    private lateinit var tvReplyFeedback: TextView
+    private lateinit var btnTargetAgy: Button
+    private lateinit var btnTargetCodex: Button
+    private lateinit var btnDismissInteraction: Button
+
+    private var selectedReplyTarget: String = "antigravity"
+    private var renderedInteractionId: String? = null
 
     private val shizukuBinderListener = Shizuku.OnBinderReceivedListener {
-        runOnUiThread { refreshShizukuStatus() }
+        runOnUiThread { refreshStatusCards() }
     }
 
     private val shizukuPermListener = Shizuku.OnRequestPermissionResultListener { reqCode, grantResult ->
         if (reqCode == SHIZUKU_REQ_CODE) {
-            refreshShizukuStatus()
+            refreshStatusCards()
             val ok = grantResult == PackageManager.PERMISSION_GRANTED
             Toast.makeText(
                 this,
-                if (ok) "Shizuku 授权成功，现在可直接点“投送到背屏”！" else "未授予 Shizuku 权限",
+                if (ok) "Shizuku 授权成功，现在可一键投送背屏并开启息屏独立常亮！" else "未授予 Shizuku 权限",
                 Toast.LENGTH_SHORT
             ).show()
         }
     }
 
+    private val replyAckListener: (Boolean, String) -> Unit = { ok, msg ->
+        tvReplyFeedback.text = if (ok) "✓ $msg" else "× $msg"
+        tvReplyFeedback.setTextColor(if (ok) Color.parseColor("#34D399") else Color.parseColor("#F87171"))
+        tvReplyFeedback.visibility = View.VISIBLE
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
     private val connListener: (ConnectionState) -> Unit = { st ->
         previewEyes.setMood(st.mood)
+        previewEyes.setActiveSources(st.displaySources)
         previewEyes.setEyeConfig(st.config)
         tvConnStatus.text = st.statusText
         tvConnStatus.setTextColor(if (st.connected) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
@@ -68,13 +106,24 @@ class MainActivity : AppCompatActivity() {
             EyeMood.IDLE -> "常态（两只白色眼睛）"
             EyeMood.WORKING -> "工作中（忙碌动效）"
             EyeMood.COMPLETED -> "任务完成（开心笑眼）"
+            EyeMood.NEEDS_ACTION -> "等待人工操作/回复"
         }
+        val srcTag = if (st.displaySources.isNotEmpty()) {
+            val agy = st.displaySources.count { it == "antigravity" }
+            val cdx = st.displaySources.count { it == "codex" }
+            val parts = buildList {
+                if (agy > 0) add(if (agy > 1) "Antigravity×$agy" else "Antigravity")
+                if (cdx > 0) add(if (cdx > 1) "Codex×$cdx" else "Codex")
+            }
+            if (parts.isNotEmpty()) " [" + parts.joinToString(" + ") + "]" else ""
+        } else ""
         val rearRunningTag = if (RearEyesActivity.isRunningOnRear) " · 背屏运行中" else ""
-        tvMoodStatus.text = "当前情绪：$moodZh$rearRunningTag"
+        tvMoodStatus.text = "当前情绪：$moodZh$srcTag$rearRunningTag"
         if (st.serverHost.isNotBlank() && !etHost.hasFocus() && etHost.text.isBlank()) {
             etHost.setText(st.serverHost)
             etPort.setText(st.serverPort.toString())
         }
+        renderInteractionCard(st.pendingInteraction)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,16 +136,46 @@ class MainActivity : AppCompatActivity() {
             Shizuku.addRequestPermissionResultListener(shizukuPermListener)
         } catch (_: Exception) {
         }
+
+        requestNotificationPermissionIfNeeded()
+        handleIntentExtras(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntentExtras(intent)
+    }
+
+    private fun handleIntentExtras(intent: Intent?) {
+        if (intent?.getBooleanExtra("focus_reply", false) == true) {
+            etReplyInput.requestFocus()
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    NOTIF_REQ_CODE
+                )
+            }
+        }
     }
 
     override fun onStart() {
         super.onStart()
         LanClient.addListener(connListener)
-        refreshShizukuStatus()
+        LanClient.addReplyAckListener(replyAckListener)
+        refreshStatusCards()
     }
 
     override fun onStop() {
         LanClient.removeListener(connListener)
+        LanClient.removeReplyAckListener(replyAckListener)
         super.onStop()
     }
 
@@ -109,6 +188,99 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun renderInteractionCard(interaction: PendingInteraction?) {
+        if (interaction == null) {
+            if (renderedInteractionId != null) {
+                renderedInteractionId = null
+            }
+            interactionCard.background = cardBg("#13161E", "#232836", 16)
+            tvInteractionTitle.text = "远程回复智能体（当前无待处理请求）"
+            tvInteractionTitle.setTextColor(Color.WHITE)
+            tvInteractionBody.text = "当 Antigravity 或 Codex 提出问题、请求确认或需要你介入时，具体内容会自动显示在这里，你可以直接点选或输入文字回复。"
+            tvInteractionBody.setTextColor(Color.parseColor("#8B93A7"))
+            optionsScroll.visibility = View.GONE
+            btnDismissInteraction.visibility = View.GONE
+            updateReplyTargetButtons()
+            return
+        }
+
+        // Highlight pending human action!
+        interactionCard.background = cardBg("#1A1710", "#FBBF24", 16)
+        val srcLabel = if (interaction.source == "codex") "Codex" else "Antigravity"
+        val timeSuffix = if (interaction.time.isNotBlank()) " · ${interaction.time}" else ""
+        tvInteractionTitle.text = "需要人工操作：$srcLabel$timeSuffix"
+        tvInteractionTitle.setTextColor(Color.parseColor("#FBBF24"))
+        tvInteractionBody.text = buildString {
+            if (interaction.title.isNotBlank()) {
+                append(interaction.title)
+                append("\n")
+            }
+            append(interaction.content)
+        }
+        tvInteractionBody.setTextColor(Color.parseColor("#F8FAFC"))
+        btnDismissInteraction.visibility = View.VISIBLE
+
+        if (renderedInteractionId != interaction.id) {
+            renderedInteractionId = interaction.id
+            selectedReplyTarget = if (interaction.source == "codex") "codex" else "antigravity"
+            updateReplyTargetButtons()
+
+            optionsContainer.removeAllViews()
+            if (interaction.options.isNotEmpty()) {
+                optionsScroll.visibility = View.VISIBLE
+                for (opt in interaction.options) {
+                    val chip = styledButton(opt, primary = false) {
+                        sendUserReply(opt, interaction.id)
+                    }.apply {
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setPadding(dp(12), dp(7), dp(12), dp(7))
+                    }
+                    optionsContainer.addView(
+                        chip,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { marginEnd = dp(8) }
+                    )
+                }
+            } else {
+                optionsScroll.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun updateReplyTargetButtons() {
+        val agySelected = selectedReplyTarget == "antigravity"
+        btnTargetAgy.setTextColor(if (agySelected) Color.BLACK else Color.WHITE)
+        btnTargetAgy.background = GradientDrawable().apply {
+            setColor(if (agySelected) Color.WHITE else Color.parseColor("#1D2230"))
+            cornerRadius = dp(10).toFloat()
+        }
+        btnTargetCodex.setTextColor(if (!agySelected) Color.BLACK else Color.WHITE)
+        btnTargetCodex.background = GradientDrawable().apply {
+            setColor(if (!agySelected) Color.WHITE else Color.parseColor("#1D2230"))
+            cornerRadius = dp(10).toFloat()
+        }
+    }
+
+    private fun sendUserReply(text: String, interactionId: String? = LanClient.getState().pendingInteraction?.id) {
+        val clean = text.trim()
+        if (clean.isEmpty()) {
+            Toast.makeText(this, "请先输入要回复的内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+        tvReplyFeedback.text = "正在发送回复到电脑..."
+        tvReplyFeedback.setTextColor(Color.parseColor("#94A3B8"))
+        tvReplyFeedback.visibility = View.VISIBLE
+        LanClient.sendReply(
+            source = selectedReplyTarget,
+            text = clean,
+            interactionId = interactionId,
+            autoSubmit = true,
+        )
+        etReplyInput.setText("")
+    }
+
     private fun isShizukuInstalled(): Boolean = try {
         packageManager.getPackageInfo(SHIZUKU_PKG, 0)
         true
@@ -116,13 +288,60 @@ class MainActivity : AppCompatActivity() {
         false
     }
 
-    private fun refreshShizukuStatus() {
+    private fun syncKeepAliveService() {
+        val alwaysOn = RearSettings.isAlwaysOnEnabled(this)
+        val coverProtect = RearSettings.isCoverProtectEnabled(this)
+        if (alwaysOn || coverProtect) {
+            if (RearEyesActivity.isRunningOnRear || RearKeepAliveService.isServiceRunning) {
+                RearKeepAliveService.startOrRefresh(this)
+            }
+        } else {
+            RearKeepAliveService.stopOnly(this)
+        }
+        refreshStatusCards()
+    }
+
+    private fun refreshStatusCards() {
         val meta = RearDisplayLauncher.getRearDisplayMeta(this)
         val displayNote = if (meta != null) {
             "背屏 Display ${meta.displayId} (${meta.width}×${meta.height}, ${meta.stateLabel()})"
         } else {
             "未检测到独立副屏(默认 ID=1)"
         }
+
+        val rearSensor = BackProximityGuard.findRearProximitySensor(this)
+        val sensorNote = rearSensor?.name ?: "未检测到背面接近传感器"
+
+        val guardState = when {
+            RearKeepAliveService.isServiceRunning && RearKeepAliveService.isBackCurrentlyCovered ->
+                "守护状态：背面已遮挡 → 背屏暂停熄屏省电中"
+            RearKeepAliveService.isServiceRunning && RearKeepAliveService.isRearWakeLockHeld ->
+                "守护状态：Display 1 独立常亮锁已生效（主屏可放心熄屏）"
+            RearKeepAliveService.isServiceRunning ->
+                "守护状态：前台守护运行中（正在绑定背屏独立锁）"
+            else ->
+                "守护状态：未启动（点上方“投送到背屏”自动启用）"
+        }
+        tvGuardStatus.text = "$guardState\n背面传感器：$sensorNote"
+        tvGuardStatus.setTextColor(
+            if (RearKeepAliveService.isRearWakeLockHeld) Color.parseColor("#34D399")
+            else Color.parseColor("#94A3B8")
+        )
+
+        val cap = SuperIslandController.checkCapability(this)
+        val notifStr = if (cap.postNotificationsGranted) "通知权限已开" else "未开通知权限"
+        val promoStr = if (cap.promotedLiveUpdatesAllowed) "实时更新胶囊已开" else "实时更新未开启"
+        val focusStr = if (cap.xiaomiFocusAllowed) "小米焦点白名单已放行" else "小米官方焦点白名单未放行(自动走原生实时更新)"
+        tvIslandStatus.text = "超级岛通道：$notifStr · $promoStr\n焦点协议 v${cap.focusProtocolVersion}：$focusStr"
+        tvIslandStatus.setTextColor(
+            if (cap.postNotificationsGranted && (cap.promotedLiveUpdatesAllowed || cap.xiaomiFocusAllowed)) {
+                Color.parseColor("#34D399")
+            } else {
+                Color.parseColor("#FBBF24")
+            }
+        )
+        btnIslandSettings.visibility =
+            if (!cap.postNotificationsGranted || !cap.promotedLiveUpdatesAllowed) View.VISIBLE else View.GONE
 
         val running = RearDisplayLauncher.isShizukuRunning()
         val granted = RearDisplayLauncher.isShizukuReady()
@@ -135,7 +354,7 @@ class MainActivity : AppCompatActivity() {
                 btnShizukuAction.visibility = View.GONE
             }
             running -> {
-                tvShizukuStatus.text = "免 Root 背屏通道：Shizuku 运行中，点击下方授权即可一键点亮背屏\n硬件检测：$displayNote"
+                tvShizukuStatus.text = "免 Root 背屏通道：Shizuku 运行中，点击下方授权即可一键点亮与独立常亮\n硬件检测：$displayNote"
                 tvShizukuStatus.setTextColor(Color.parseColor("#FBBF24"))
                 btnShizukuAction.text = "立即授权 Shizuku"
                 btnShizukuAction.visibility = View.VISIBLE
@@ -148,7 +367,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             installed -> {
-                tvShizukuStatus.text = "免 Root 背屏通道：已安装 Shizuku 但尚未启动（请先打开 Shizuku 通过“无线调试”启动）\n硬件检测：$displayNote"
+                tvShizukuStatus.text = "免 Root 背屏通道：已安装 Shizuku 但尚未启动（请打开 Shizuku 通过“无线调试”启动）\n硬件检测：$displayNote"
                 tvShizukuStatus.setTextColor(Color.parseColor("#FBBF24"))
                 btnShizukuAction.text = "打开 Shizuku 无线激活"
                 btnShizukuAction.visibility = View.VISIBLE
@@ -157,7 +376,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             else -> {
-                tvShizukuStatus.text = "免 Root 背屏通道：未安装 Shizuku（小米澎湃 OS 3 需要 Shizuku 无线调试权限才能把任意 App 稳定投到背屏并防被原厂背屏覆盖）\n硬件检测：$displayNote"
+                tvShizukuStatus.text = "免 Root 背屏通道：未安装 Shizuku（小米澎湃 OS 3 需要 Shizuku 无线调试权限）\n硬件检测：$displayNote"
                 tvShizukuStatus.setTextColor(Color.parseColor("#FBBF24"))
                 btnShizukuAction.text = "下载安装 Shizuku（免 Root 必需）"
                 btnShizukuAction.visibility = View.VISIBLE
@@ -195,6 +414,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildSwitchRow(
+        title: String,
+        subtitle: String,
+        initialChecked: Boolean,
+        onToggle: (Boolean) -> Unit,
+    ): Pair<LinearLayout, SwitchCompat> {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val textCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        textCol.addView(TextView(this).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        })
+        textCol.addView(TextView(this).apply {
+            text = subtitle
+            setTextColor(Color.parseColor("#8B93A7"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, dp(2), 0, 0)
+        })
+        val sw = SwitchCompat(this).apply {
+            isChecked = initialChecked
+            setOnCheckedChangeListener { _, checked -> onToggle(checked) }
+        }
+        row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(10)
+        })
+        row.addView(sw)
+        return row to sw
+    }
+
     private fun buildUi(): ScrollView {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -208,7 +461,7 @@ class MainActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
         })
         root.addView(TextView(this).apply {
-            text = "免 Root · 同 Wi-Fi 内网同步 Antigravity / Codex 状态"
+            text = "v1.5.1 · 多智能体并行 Logo · 仅熄背屏护屏 · 强振线性马达"
             setTextColor(Color.parseColor("#8B93A7"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(4), 0, dp(16))
@@ -222,7 +475,7 @@ class MainActivity : AppCompatActivity() {
         }
         previewEyes = RearEyesView(this)
         previewCard.addView(previewEyes, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(175)
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(155)
         ))
         root.addView(previewCard, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -237,12 +490,119 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(tvMoodStatus)
 
-        // 2) Primary Rear Screen Controls
+        // 2) Human-in-the-loop Interaction & Remote Reply Card
+        interactionCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg()
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        tvInteractionTitle = TextView(this).apply {
+            text = "远程回复智能体（当前无待处理请求）"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        }
+        interactionCard.addView(tvInteractionTitle)
+
+        tvInteractionBody = TextView(this).apply {
+            text = "当 Antigravity 或 Codex 需要你确认或回复时，具体内容会自动展示在这里。"
+            setTextColor(Color.parseColor("#8B93A7"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setLineSpacing(dp(3).toFloat(), 1.0f)
+            setPadding(0, dp(8), 0, dp(10))
+        }
+        interactionCard.addView(tvInteractionBody)
+
+        optionsContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        optionsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            addView(optionsContainer)
+        }
+        interactionCard.addView(optionsScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) })
+
+        val targetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        targetRow.addView(TextView(this).apply {
+            text = "回复对象："
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, 0, dp(8), 0)
+        })
+        btnTargetAgy = styledButton("Antigravity") {
+            selectedReplyTarget = "antigravity"
+            updateReplyTargetButtons()
+        }.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        btnTargetCodex = styledButton("Codex") {
+            selectedReplyTarget = "codex"
+            updateReplyTargetButtons()
+        }.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        targetRow.addView(btnTargetAgy, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(8) })
+        targetRow.addView(btnTargetCodex)
+        updateReplyTargetButtons()
+        interactionCard.addView(targetRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) })
+
+        etReplyInput = EditText(this).apply {
+            hint = "输入回复内容，直接发给电脑端智能体..."
+            setHintTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = cardBg("#0B0D12", "#262C3D", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP or Gravity.START
+        }
+        interactionCard.addView(etReplyInput, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) })
+
+        val replyActionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnSendReply = styledButton("发送回复给智能体", primary = true) {
+            sendUserReply(etReplyInput.text.toString())
+        }
+        btnDismissInteraction = styledButton("忽略", primary = false) {
+            LanClient.dismissInteraction()
+        }.apply { visibility = View.GONE }
+        replyActionRow.addView(btnSendReply, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        replyActionRow.addView(btnDismissInteraction, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = dp(8) })
+        interactionCard.addView(replyActionRow)
+
+        tvReplyFeedback = TextView(this).apply {
+            visibility = View.GONE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, dp(8), 0, 0)
+        }
+        interactionCard.addView(tvReplyFeedback)
+
+        root.addView(interactionCard, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        // 3) Primary Rear Screen Controls
         val btnSendRear = styledButton("投送到背屏 (Display 1)", primary = true) {
-            tvLaunchHint.text = "正在投送到背屏并点亮..."
+            tvLaunchHint.text = "正在投送到背屏并启动独立常亮守护..."
+            if (RearSettings.isAlwaysOnEnabled(this) || RearSettings.isCoverProtectEnabled(this)) {
+                RearKeepAliveService.startOrRefresh(this)
+            }
             RearDisplayLauncher.launchOnRearScreen(this) { _, msg ->
                 tvLaunchHint.text = msg
-                refreshShizukuStatus()
+                refreshStatusCards()
             }
         }
         root.addView(btnSendRear, LinearLayout.LayoutParams(
@@ -259,11 +619,10 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
         )
         rearActionRow.addView(
-            styledButton("恢复小米原背屏") {
-                RearDisplayLauncher.restoreXiaomiRearAsync(this) { _, msg ->
-                    tvLaunchHint.text = msg
-                    refreshShizukuStatus()
-                }
+            styledButton("关闭守护并恢复原背屏") {
+                RearKeepAliveService.stopAndRestore(this)
+                tvLaunchHint.text = "已停止独立常亮守护并恢复小米原厂背屏"
+                root.postDelayed({ refreshStatusCards() }, 400L)
             },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
@@ -283,14 +642,115 @@ class MainActivity : AppCompatActivity() {
         ).apply { bottomMargin = dp(8) })
 
         tvLaunchHint = TextView(this).apply {
-            text = "提示：投到背屏后请翻转手机查看（三击背屏可退出并恢复原背屏）。"
+            text = "提示：投到背屏后可放心按电源键锁屏；在背屏连点三下可退出。"
             setTextColor(Color.parseColor("#8B93A7"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(dp(4), 0, dp(4), dp(14))
         }
         root.addView(tvLaunchHint)
 
-        // 3) Shizuku No-Root Card (placed prominently so setup is crystal clear)
+        // 4) Guard, Super Island & Linear Motor Haptics Card
+        val guardCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg()
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        guardCard.addView(TextView(this).apply {
+            text = "背屏守护、超级岛与线性马达设置"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, 0, 0, dp(6))
+        })
+
+        val (alwaysRow, alwaysSw) = buildSwitchRow(
+            title = "息屏独立常亮守护",
+            subtitle = "主屏熄屏/锁屏后，背屏仍独立常亮并保持 Wi-Fi 实时动态同步（需 Shizuku）",
+            initialChecked = RearSettings.isAlwaysOnEnabled(this),
+        ) { checked ->
+            RearSettings.setAlwaysOnEnabled(this, checked)
+            syncKeepAliveService()
+        }
+        swAlwaysOn = alwaysSw
+        guardCard.addView(alwaysRow)
+
+        val (coverRow, coverSw) = buildSwitchRow(
+            title = "背面遮挡自动熄屏保护（仅背屏）",
+            subtitle = "遮挡背面背屏/镜头区 1.2 秒仅熄灭背屏省电，绝不影响正面主屏；移开自动亮起",
+            initialChecked = RearSettings.isCoverProtectEnabled(this),
+        ) { checked ->
+            RearSettings.setCoverProtectEnabled(this, checked)
+            syncKeepAliveService()
+        }
+        swCoverProtect = coverSw
+        guardCard.addView(coverRow)
+
+        val (islandRow, islandSw) = buildSwitchRow(
+            title = "小米超级岛显示忙碌智能体 Logo",
+            subtitle = "忙碌时在超级岛/实时更新胶囊展示 Antigravity 或 Codex 图标与计时，空闲自动撤岛",
+            initialChecked = RearSettings.isSuperIslandEnabled(this),
+        ) { checked ->
+            RearSettings.setSuperIslandEnabled(this, checked)
+            if (checked) {
+                SuperIslandController.syncState(this, LanClient.getState())
+            } else {
+                SuperIslandController.cancel(this)
+            }
+            refreshStatusCards()
+        }
+        swSuperIsland = islandSw
+        guardCard.addView(islandRow)
+
+        val (hapticRow, hapticSw) = buildSwitchRow(
+            title = "任务完成线性马达振动",
+            subtitle = "调用 X 轴线性马达硬件波形，在任务完成与需要人工操作时提供清脆振感提示",
+            initialChecked = RearSettings.isHapticsEnabled(this),
+        ) { checked ->
+            RearSettings.setHapticsEnabled(this, checked)
+        }
+        swHaptics = hapticSw
+        guardCard.addView(hapticRow)
+
+        val btnTestHaptic = styledButton("试振一下（任务完成三连线性振感）", primary = false) {
+            val res = HapticFeedbackHelper.vibrateTaskCompleted(this, force = true)
+            Toast.makeText(this, res.detail, Toast.LENGTH_SHORT).show()
+        }.apply {
+            // Prevent default view touch-haptic from colliding with / canceling our LRA waveform
+            isHapticFeedbackEnabled = false
+        }
+        guardCard.addView(btnTestHaptic, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+
+        tvGuardStatus = TextView(this).apply {
+            text = "守护状态：检查中..."
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setLineSpacing(dp(3).toFloat(), 1.0f)
+            setPadding(0, dp(8), 0, 0)
+        }
+        guardCard.addView(tvGuardStatus)
+
+        tvIslandStatus = TextView(this).apply {
+            text = "超级岛通道：检查中..."
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setLineSpacing(dp(3).toFloat(), 1.0f)
+            setPadding(0, dp(6), 0, 0)
+        }
+        guardCard.addView(tvIslandStatus)
+
+        btnIslandSettings = styledButton("开启系统“实时更新 / 通知”权限", primary = false) {
+            SuperIslandController.openPromotionOrNotificationSettings(this)
+        }
+        guardCard.addView(btnIslandSettings, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+
+        root.addView(guardCard, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        // 5) Shizuku No-Root Card
         val shizukuCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg()
@@ -312,7 +772,7 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(12) })
 
-        // 4) Wi-Fi LAN Connection Card
+        // 6) Wi-Fi LAN Connection Card
         val wifiCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg()
@@ -376,26 +836,54 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(12) })
 
-        // 5) Local Quick Test Card
+        // 7) Local Quick Test Card
         val testCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg()
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         testCard.addView(TextView(this).apply {
-            text = "本地预览测试表情"
+            text = "本地预览测试表情、超级岛与振动"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, 0, 0, dp(10))
         })
         val testRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        testRow.addView(styledButton("常态") { LanClient.setLocalPreviewMood(EyeMood.IDLE) },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        testRow.addView(styledButton("忙碌") { LanClient.setLocalPreviewMood(EyeMood.WORKING) },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        testRow.addView(styledButton("完成") { LanClient.setLocalPreviewMood(EyeMood.COMPLETED) },
+        testRow.addView(styledButton("常态") { LanClient.setLocalPreviewMood(EyeMood.IDLE, emptyList()) }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(6), dp(9), dp(6), dp(9)) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        testRow.addView(styledButton("AGY忙") { LanClient.setLocalPreviewMood(EyeMood.WORKING, listOf("antigravity")) }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(6), dp(9), dp(6), dp(9)) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        testRow.addView(styledButton("Codex忙") { LanClient.setLocalPreviewMood(EyeMood.WORKING, listOf("codex")) }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(6), dp(9), dp(6), dp(9)) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        testRow.addView(styledButton("需操作") { LanClient.setLocalPreviewMood(EyeMood.NEEDS_ACTION, listOf("antigravity")) }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(6), dp(9), dp(6), dp(9)) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        testRow.addView(styledButton("完成") { LanClient.setLocalPreviewMood(EyeMood.COMPLETED, listOf("antigravity")) }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(6), dp(9), dp(6), dp(9)) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         testCard.addView(testRow)
+
+        val multiTestRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        multiTestRow.addView(
+            styledButton("多开：AGY+Codex") {
+                LanClient.setLocalPreviewMood(EyeMood.WORKING, listOf("antigravity", "codex"))
+            }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(dp(6), dp(8), dp(6), dp(8)) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
+        )
+        multiTestRow.addView(
+            styledButton("多开：AGY×2") {
+                LanClient.setLocalPreviewMood(EyeMood.WORKING, listOf("antigravity", "antigravity"))
+            }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(dp(6), dp(8), dp(6), dp(8)) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
+        )
+        multiTestRow.addView(
+            styledButton("多开：3智能体") {
+                LanClient.setLocalPreviewMood(EyeMood.WORKING, listOf("antigravity", "antigravity", "codex"))
+            }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(dp(6), dp(8), dp(6), dp(8)) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        testCard.addView(multiTestRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+
         root.addView(testCard)
 
         return ScrollView(this).apply {

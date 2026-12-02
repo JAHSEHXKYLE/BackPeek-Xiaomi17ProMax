@@ -6,96 +6,210 @@
   <title>小米 17 Pro Max 背屏小眼睛 · PC 控制台</title>
   <style>
     :root {
-      --bg: #0b0c10;
-      --card: #13151c;
-      --border: #232735;
-      --text: #eef1f7;
-      --muted: #8b93a7;
-      --accent: #ffffff;
+      --bg: #07080c;
+      --bg-glow: radial-gradient(920px 520px at 14% -8%, rgba(96, 165, 250, 0.11), transparent 62%),
+                 radial-gradient(760px 440px at 92% 4%, rgba(52, 211, 153, 0.07), transparent 58%);
+      --surface: #11131b;
+      --surface-2: #161925;
+      --surface-inset: #0b0d13;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f3f5fa;
+      --text-2: #cbd2e1;
+      --muted: #848da3;
       --ok: #34d399;
-      --warn: #fbbf24;
       --busy: #60a5fa;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 9px;
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+
     body {
-      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      background: var(--bg);
+      font-family: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+      background-color: var(--bg);
+      background-image: var(--bg-glow);
       color: var(--text);
       min-height: 100vh;
-      padding: 22px;
+      padding: 18px 22px 28px;
+      -webkit-font-smoothing: antialiased;
     }
-    .container {
-      max-width: 1120px;
-      margin: 0 auto;
-      display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      gap: 18px;
-    }
-    @media (max-width: 900px) {
-      .container { grid-template-columns: 1fr; }
-    }
-    header {
-      max-width: 1120px;
-      margin: 0 auto 18px;
+
+    /* Top Bar */
+    .topbar {
+      max-width: 1320px;
+      margin: 0 auto 16px;
+      padding: 12px 16px;
+      background: rgba(17, 19, 27, 0.82);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 12px;
     }
-    header h1 {
-      font-size: 20px;
-      font-weight: 600;
-      letter-spacing: 0.3px;
+    .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
+    }
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      background: #000000;
+      border: 1px solid var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+    }
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+    .brand-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .ver-tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-2);
+      letter-spacing: 0.3px;
+    }
+    .topbar-status {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
     }
     .pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 4px 11px;
+      gap: 7px;
+      padding: 6px 11px;
       border-radius: 999px;
       font-size: 12px;
-      background: #1a1d27;
+      background: var(--surface-inset);
       border: 1px solid var(--border);
-      color: var(--muted);
+      color: var(--text-2);
+      white-space: nowrap;
     }
-    .dot {
-      width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
-    }
-    .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(52,211,153,0.6); }
-    .dot.busy { background: var(--busy); box-shadow: 0 0 8px rgba(96,165,250,0.7); }
-    .dot.warn { background: var(--warn); }
+    .pill.clickable { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+    .pill.clickable:hover { border-color: var(--border-strong); background: var(--surface-2); }
 
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 18px;
+    .dot {
+      width: 7.5px;
+      height: 7.5px;
+      border-radius: 50%;
+      background: #4b5563;
+      flex-shrink: 0;
     }
-    .card h2 {
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--muted);
-      margin-bottom: 14px;
+    .dot.ok { background: var(--ok); box-shadow: 0 0 9px rgba(52, 211, 153, 0.65); }
+    .dot.busy { background: var(--busy); box-shadow: 0 0 9px rgba(96, 165, 250, 0.75); }
+    .dot.warn { background: var(--warn); box-shadow: 0 0 9px rgba(251, 191, 36, 0.7); }
+
+    /* Stale backend warning banner */
+    .stale-banner {
+      max-width: 1320px;
+      margin: 0 auto 14px;
+      padding: 11px 16px;
+      border-radius: var(--radius-md);
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+      font-size: 12.5px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .stale-banner.show { display: flex; }
+
+    /* Main 2-Column Studio Grid */
+    .workspace {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1.18fr) minmax(370px, 0.82fr);
+      gap: 18px;
+      align-items: start;
+    }
+    .stage-col {
+      position: sticky;
+      top: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .tools-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    @media (max-width: 1020px) {
+      .workspace { grid-template-columns: 1fr; }
+      .stage-col { position: static; }
+    }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+    }
+    .card-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
+      margin-bottom: 13px;
     }
-    .stack { display: flex; flex-direction: column; gap: 18px; }
+    .card-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
 
-    /* Rear Screen Preview Frame (976:596 aspect ratio) */
+    /* 1:1 Xiaomi 17 Pro Max Rear Screen Bezel */
+    .deco-shell {
+      padding: 10px;
+      border-radius: 34px;
+      background: linear-gradient(155deg, #242938 0%, #101219 48%, #1d212e 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 22px 52px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
     .phone-frame {
       position: relative;
       width: 100%;
       aspect-ratio: 976 / 596;
       background: #000000;
-      border-radius: 28px;
-      border: 2px solid #2b3040;
+      border-radius: 25px;
       overflow: hidden;
-      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06), 0 14px 40px rgba(0,0,0,0.6);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
     }
     .phone-frame canvas {
       width: 100%;
@@ -106,282 +220,744 @@
       position: absolute;
       inset: 0;
       pointer-events: none;
-      opacity: 0.25;
+      opacity: 0.26;
       transition: opacity 0.2s;
     }
     .lens-guide.hidden { opacity: 0; }
-
-    .btn-row {
+    .stage-meta {
       display: flex;
+      justify-content: space-between;
+      align-items: center;
       flex-wrap: wrap;
       gap: 8px;
-      margin-top: 14px;
+      margin-top: 11px;
+      padding: 0 4px;
+      font-size: 11.5px;
+      color: var(--muted);
     }
-    button {
-      background: #1d2130;
+    .active-logo-readout {
+      color: var(--text-2);
+      font-weight: 500;
+    }
+
+    /* Segmented Controls & Buttons */
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .control-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .seg-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 4px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+    .seg-btn {
+      flex: 1 1 auto;
+      min-width: 78px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: transparent;
+      color: var(--text-2);
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      padding: 8px 11px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .seg-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: #ffffff;
+    }
+    .seg-btn.active {
+      background: #ffffff;
+      color: #050608;
+      font-weight: 600;
+      box-shadow: 0 2px 10px rgba(255, 255, 255, 0.16);
+    }
+    .seg-btn.warn-btn:hover { border-color: rgba(251, 191, 36, 0.4); color: #fde68a; }
+    .seg-btn.warn-btn.active { background: var(--warn); color: #161205; }
+
+    .logo-chip-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 7px;
+    }
+    @media (max-width: 600px) {
+      .logo-chip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .src-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .src-btn:hover {
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+      color: #ffffff;
+    }
+    .src-btn.active {
+      background: #ffffff;
+      color: #050608;
+      border-color: #ffffff;
+      font-weight: 600;
+      box-shadow: 0 2px 12px rgba(255, 255, 255, 0.15);
+    }
+    .src-btn svg {
+      width: 14px;
+      height: 14px;
+      fill: currentColor;
+      flex-shrink: 0;
+    }
+
+    button.btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--surface-2);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 8px 14px;
-      font-size: 13px;
+      padding: 8px 13px;
+      font-size: 12.5px;
+      font-weight: 500;
       cursor: pointer;
-      transition: all 0.15s;
+      transition: all 0.14s ease;
     }
-    button:hover { background: #272c40; border-color: #3d4561; }
-    button.active {
+    button.btn:hover { background: #212638; border-color: var(--border-strong); }
+    button.btn.primary {
       background: #ffffff;
-      color: #000000;
+      color: #050608;
       border-color: #ffffff;
       font-weight: 600;
     }
-    button.primary {
-      background: #ffffff;
-      color: #000000;
-      border-color: #ffffff;
-      font-weight: 600;
+    button.btn.primary:hover { background: #e5e7eb; }
+    button.btn.ghost {
+      background: transparent;
+      border-color: var(--border);
+      color: var(--muted);
+      padding: 5px 10px;
+      font-size: 11.5px;
     }
-    button.primary:hover { background: #e5e7eb; }
+    button.btn.ghost:hover { color: var(--text); border-color: var(--border-strong); }
+    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
+    /* Tabs inside Calibration Card */
+    .tabs {
+      display: flex;
+      gap: 4px;
+      padding: 3px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 5px 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .tab-btn.active {
+      background: #ffffff;
+      color: #050608;
+      font-weight: 600;
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Sliders */
     .slider-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 12px 16px;
+      gap: 13px 16px;
     }
     .slider-item label {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       font-size: 12px;
       color: var(--muted);
-      margin-bottom: 5px;
+      margin-bottom: 6px;
+    }
+    .slider-item label .val {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      font-weight: 500;
     }
     .slider-item input[type="range"] {
       width: 100%;
+      height: 5px;
       accent-color: #ffffff;
+      cursor: pointer;
     }
 
-    .status-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
+    /* Corner preset mini grid */
+    .corner-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      margin-bottom: 14px;
     }
-    .status-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 12px;
-      background: #0e1016;
-      border: 1px solid #1d212e;
-      border-radius: 11px;
-      font-size: 13px;
-    }
-    .status-row .sub {
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 2px;
-    }
-    .code {
-      font-family: Consolas, Monaco, monospace;
+    .preset-btn {
+      padding: 7px 10px;
+      border-radius: 9px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      color: var(--text-2);
       font-size: 12px;
-      color: #d1d5db;
-      background: #171a24;
-      padding: 3px 7px;
-      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.14s;
     }
-    .log-box {
-      max-height: 220px;
-      overflow-y: auto;
-      font-family: Consolas, Monaco, monospace;
-      font-size: 12px;
-      background: #0c0d12;
-      border: 1px solid #1b1f2b;
-      border-radius: 10px;
-      padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .log-line {
-      display: flex;
-      gap: 8px;
-      color: #c7cedf;
-      line-height: 1.35;
-    }
-    .log-line .t { color: #64748b; flex-shrink: 0; }
-    .log-line .src { color: #93c5fd; flex-shrink: 0; min-width: 82px; }
-    .log-line .ev { color: #f8fafc; font-weight: 600; flex-shrink: 0; }
+    .preset-btn:hover { background: var(--surface-2); border-color: var(--border-strong); color: #ffffff; }
 
-    .wifi-box {
-      background: #0e1016;
-      border: 1px solid #1f2433;
-      border-radius: 12px;
-      padding: 12px;
-      font-size: 13px;
-      line-height: 1.6;
-    }
-    .wifi-box a {
-      color: #93c5fd;
-      text-decoration: none;
-    }
-    .wifi-box a:hover { text-decoration: underline; }
+    /* Toggle Switch Inline */
     .toggle-inline {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
       font-size: 12px;
-      color: var(--muted);
+      color: var(--text-2);
+      cursor: pointer;
+      user-select: none;
+    }
+    .toggle-inline input[type="checkbox"] {
+      accent-color: #ffffff;
+      width: 14px;
+      height: 14px;
       cursor: pointer;
     }
+
+    /* Pending Interaction Alert Card */
+    .interaction-card {
+      display: none;
+      background: rgba(251, 191, 36, 0.08);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      border-radius: var(--radius-lg);
+      padding: 14px 16px;
+    }
+    .interaction-card.show { display: block; }
+    .interaction-body {
+      font-size: 12.5px;
+      color: #f8fafc;
+      line-height: 1.5;
+      margin: 8px 0 10px;
+      white-space: pre-wrap;
+    }
+    .interaction-opts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .opt-tag {
+      font-size: 11.5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(251, 191, 36, 0.15);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      color: #fde68a;
+    }
+
+    /* Monitor Tiles + Wi-Fi Panel */
+    .monitor-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+      margin-bottom: 12px;
+    }
+    .monitor-tile {
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .monitor-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .monitor-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .monitor-name svg { width: 14px; height: 14px; fill: #ffffff; }
+    .monitor-sub { font-size: 11px; color: var(--muted); line-height: 1.35; }
+
+    .lan-strip {
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .lan-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .code {
+      font-family: "Cascadia Code", Consolas, Monaco, monospace;
+      font-size: 11.5px;
+      color: #e2e8f0;
+      background: #171b27;
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .code:hover { border-color: var(--border-strong); }
+    .lan-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .lan-actions a { text-decoration: none; flex: 1; min-width: 140px; }
+    .lan-actions a button { width: 100%; }
+
+    /* Event Log */
+    .log-box {
+      max-height: 215px;
+      overflow-y: auto;
+      font-family: "Cascadia Code", Consolas, Monaco, monospace;
+      font-size: 11.5px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .log-line {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      color: #c5ccde;
+      line-height: 1.4;
+    }
+    .log-line .t { color: #64748b; flex-shrink: 0; }
+    .log-line .src { color: #93c5fd; flex-shrink: 0; min-width: 80px; }
+    .log-line .ev { font-weight: 600; flex-shrink: 0; }
+    .log-line .ev.ev-working { color: var(--busy); }
+    .log-line .ev.ev-completed { color: var(--ok); }
+    .log-line .ev.ev-needs_action { color: var(--warn); }
+    .log-line .ev.ev-idle { color: #94a3b8; }
+
+    /* Subtle Toast */
+    .toast {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      padding: 9px 14px;
+      border-radius: 11px;
+      background: rgba(17, 20, 30, 0.96);
+      border: 1px solid var(--border-strong);
+      color: #ffffff;
+      font-size: 12.5px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 0.18s, transform 0.18s;
+      z-index: 99;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
   </style>
 </head>
 <body>
-  <header>
-    <h1>
-      <span>小米 17 Pro Max 背屏小眼睛</span>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="22" height="14" viewBox="0 0 22 14" fill="none">
+          <rect x="2" y="1.5" width="6.5" height="11" rx="3.25" fill="#ffffff"/>
+          <rect x="13.5" y="1.5" width="6.5" height="11" rx="3.25" fill="#ffffff"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">
+          <span>小米 17 Pro Max 背屏小眼睛</span>
+          <span class="ver-tag" id="verTag">v1.5.3</span>
+        </div>
+        <div class="brand-sub">同 Wi-Fi 免 Root 实时联动 · Antigravity &amp; Codex 多智能体监控</div>
+      </div>
+    </div>
+    <div class="topbar-status">
       <span class="pill" id="moodBadge"><span class="dot" id="moodDot"></span><span id="moodText">常态待机</span></span>
-    </h1>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <span class="pill"><span class="dot" id="phoneDot"></span><span id="phoneCountText">手机未连接</span></span>
-      <span class="pill" id="lanBadge">Wi-Fi LAN: 检测中...</span>
+      <span class="pill clickable" id="lanBadge" onclick="copyLanUrl()" title="点击复制局域网 WebSocket 地址">Wi-Fi LAN: 检测中...</span>
     </div>
   </header>
 
-  <div class="container">
-    <!-- Left Column: Live 1:1 Rear Screen Preview + Calibration -->
-    <div class="stack">
+  <div class="stale-banner" id="staleBanner">
+    <span>检测到后台运行的仍是旧版 PC 服务端（缺少多 Logo 与交互接口），请重新运行 <b>start_pc_monitor.bat</b> 自动替换旧进程。</span>
+    <button class="btn ghost" onclick="location.reload()">刷新检测</button>
+  </div>
+
+  <main class="workspace">
+    <!-- Left Sticky Visual Stage -->
+    <section class="stage-col">
       <div class="card">
-        <h2>
-          <span>背屏 1:1 实时预览 (976 × 596)</span>
+        <div class="card-head">
+          <div>
+            <div class="card-title">背屏 1:1 实时预览 <span class="card-sub">976 × 596 OLED</span></div>
+          </div>
           <label class="toggle-inline">
-            <input type="checkbox" id="showLensGuide" checked /> 显示参考安全区
-          </label>
-        </h2>
-        <div class="phone-frame">
-          <canvas id="previewCanvas"></canvas>
-          <!-- Subtle reference overlay only in PC preview, never shown on phone -->
-          <svg class="lens-guide" id="lensGuideSvg" viewBox="0 0 976 596" preserveAspectRatio="none">
-            <circle cx="195" cy="185" r="108" fill="none" stroke="#ffffff" stroke-dasharray="8 8" stroke-width="2"/>
-            <circle cx="195" cy="420" r="108" fill="none" stroke="#ffffff" stroke-dasharray="8 8" stroke-width="2"/>
-            <text x="195" y="308" fill="#ffffff" font-size="18" text-anchor="middle" opacity="0.65">镜头示意区</text>
-            <rect x="335" y="42" width="600" height="512" rx="34" fill="none" stroke="#34d399" stroke-dasharray="10 8" stroke-width="2" opacity="0.5"/>
-          </svg>
-        </div>
-
-        <div class="btn-row">
-          <button id="btnAuto" class="active" onclick="setOverride('auto')">自动监控</button>
-          <button id="btnIdle" onclick="setOverride('idle')">测试：常态白眼</button>
-          <button id="btnWorking" onclick="setOverride('working')">测试：忙碌工作中</button>
-          <button id="btnCompleted" onclick="setOverride('completed')">测试：任务完成动效</button>
-          <button onclick="resetCalibration()" style="margin-left:auto;">重置位置</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>
-          <span>背屏实时对齐与视觉调节（同步生效到手机）</span>
-          <span style="font-size:11px;font-weight:400;">拖动可实时避让镜头挖孔</span>
-        </h2>
-        <div class="slider-grid">
-          <div class="slider-item">
-            <label><span>水平偏移 (X)</span><span id="valOffsetX">0%</span></label>
-            <input type="range" id="offsetX" min="-0.40" max="0.40" step="0.01" value="0" />
-          </div>
-          <div class="slider-item">
-            <label><span>垂直偏移 (Y)</span><span id="valOffsetY">0%</span></label>
-            <input type="range" id="offsetY" min="-0.40" max="0.40" step="0.01" value="0" />
-          </div>
-          <div class="slider-item">
-            <label><span>眼睛大小</span><span id="valScale">1.00x</span></label>
-            <input type="range" id="scale" min="0.40" max="1.65" step="0.02" value="1.0" />
-          </div>
-          <div class="slider-item">
-            <label><span>双眼间距</span><span id="valEyeGap">1.00x</span></label>
-            <input type="range" id="eyeGap" min="0.65" max="1.65" step="0.02" value="1.0" />
-          </div>
-          <div class="slider-item">
-            <label><span>背屏亮度</span><span id="valBrightness">72%</span></label>
-            <input type="range" id="brightness" min="0.15" max="1.0" step="0.02" value="0.72" />
-          </div>
-          <div class="slider-item">
-            <label><span>完成动效持续时长</span><span id="valCompletedDur">7s</span></label>
-            <input type="range" id="completedDurationSec" min="3" max="20" step="1" value="7" />
-          </div>
-        </div>
-        <div class="btn-row" style="align-items:center;margin-top:14px;">
-          <span style="font-size:12px;color:var(--muted);">旋转方向：</span>
-          <button class="rot-btn" data-rot="0" onclick="setRotation(0)">0°</button>
-          <button class="rot-btn" data-rot="90" onclick="setRotation(90)">90°</button>
-          <button class="rot-btn" data-rot="180" onclick="setRotation(180)">180°</button>
-          <button class="rot-btn" data-rot="270" onclick="setRotation(270)">270°</button>
-          <label class="toggle-inline" style="margin-left:auto;">
-            <input type="checkbox" id="burnInShift" checked /> OLED 防烧屏微移
+            <input type="checkbox" id="showLensGuide" checked /> 参考镜头安全区
           </label>
         </div>
-      </div>
-    </div>
 
-    <!-- Right Column: Monitoring Sources + Wi-Fi Connection + Event Log -->
-    <div class="stack">
+        <div class="deco-shell">
+          <div class="phone-frame">
+            <canvas id="previewCanvas"></canvas>
+            <svg class="lens-guide" id="lensGuideSvg" viewBox="0 0 976 596" preserveAspectRatio="none">
+              <circle cx="195" cy="185" r="108" fill="none" stroke="#ffffff" stroke-dasharray="8 8" stroke-width="2"/>
+              <circle cx="195" cy="420" r="108" fill="none" stroke="#ffffff" stroke-dasharray="8 8" stroke-width="2"/>
+              <text x="195" y="308" fill="#ffffff" font-size="18" text-anchor="middle" opacity="0.65">镜头示意区</text>
+              <rect x="335" y="42" width="600" height="512" rx="34" fill="none" stroke="#34d399" stroke-dasharray="10 8" stroke-width="2" opacity="0.55"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="stage-meta">
+          <span>当前背屏 Logo：<span class="active-logo-readout" id="activeLogoReadout">无（待机纯白双眼）</span></span>
+          <span id="stageModeNote">自动实时监控中</span>
+        </div>
+      </div>
+
+      <!-- Compact Debug & Multi-Logo Control Card -->
       <div class="card">
-        <h2><span>AI 工具状态监控</span></h2>
-        <div class="status-list">
-          <div class="status-row">
-            <div>
-              <div>Antigravity 全局钩子</div>
-              <div class="sub" id="agySub">通过 ~/.gemini/config/hooks.json 零延迟上报</div>
+        <div class="control-group">
+          <div>
+            <div class="control-label-row">
+              <span>状态模式调试（实时同步至手机背屏与小米超级岛）</span>
+              <button class="btn ghost" onclick="clearSessions()">清空残留忙碌</button>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span class="pill" id="agyPill">检测中</span>
-              <button id="btnInstallHook" style="padding:5px 10px;font-size:12px;" onclick="installHooks()">安装/刷新</button>
+            <div class="seg-bar">
+              <button id="btnAuto" class="seg-btn active" onclick="setOverride('auto')">自动监控</button>
+              <button id="btnIdle" class="seg-btn" onclick="setOverride('idle')">常态白眼</button>
+              <button id="btnWorking" class="seg-btn" onclick="setOverride('working')">工作中</button>
+              <button id="btnCompleted" class="seg-btn" onclick="setOverride('completed')">任务完成</button>
+              <button id="btnAttention" class="seg-btn warn-btn" onclick="simulateInteraction()">需人工操作</button>
             </div>
           </div>
-          <div class="status-row">
-            <div>
-              <div>OpenAI Codex 会话监控</div>
-              <div class="sub" id="codexSub">实时监听 ~/.codex/sessions JSONL</div>
+
+          <div>
+            <div class="control-label-row">
+              <span>测试 Logo 来源（点击立即切换并同步至背屏与超级岛）</span>
+              <span id="logoSourceHint">支持单开 / 双开 / 多并发</span>
             </div>
-            <span class="pill" id="codexPill">检测中</span>
+            <div class="logo-chip-grid">
+              <button class="src-btn active" data-src="antigravity" onclick="setTestSource('antigravity')">
+                <svg viewBox="0 0 113 113"><path d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z"/></svg>
+                <span>Antigravity</span>
+              </button>
+              <button class="src-btn" data-src="codex" onclick="setTestSource('codex')">
+                <svg viewBox="0 0 24 24"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729z"/></svg>
+                <span>Codex</span>
+              </button>
+              <button class="src-btn" data-src="both" onclick="setTestSource('both')">
+                <svg viewBox="0 0 113 113"><path d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z"/></svg>
+                <span>AGY + Codex</span>
+              </button>
+              <button class="src-btn" data-src="agy2" onclick="setTestSource('agy2')">
+                <span>AGY ×2</span>
+              </button>
+              <button class="src-btn" data-src="codex2" onclick="setTestSource('codex2')">
+                <span>Codex ×2</span>
+              </button>
+              <button class="src-btn" data-src="multi" onclick="setTestSource('multi')">
+                <span>3智能体并发</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Workbench Column -->
+    <section class="tools-col">
+      <!-- Pending Human Interaction Card (shown dynamically when active) -->
+      <div class="interaction-card" id="interactionCard">
+        <div class="card-head" style="margin-bottom:4px;">
+          <div class="card-title" style="color:var(--warn);" id="interactionTitle">需要人工操作</div>
+          <button class="btn ghost" onclick="dismissInteraction()">忽略</button>
+        </div>
+        <div class="interaction-body" id="interactionBody"></div>
+        <div class="interaction-opts" id="interactionOpts"></div>
+      </div>
+
+      <!-- Tabbed Calibration Card -->
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">背屏对齐与视觉校准</div>
+          <div class="tabs">
+            <button class="tab-btn active" id="tabBtnEyes" onclick="switchCalTab('eyes')">眼睛外观</button>
+            <button class="tab-btn" id="tabBtnLogo" onclick="switchCalTab('logo')">软件 Logo</button>
+          </div>
+        </div>
+
+        <!-- Tab 1: Eyes Calibration -->
+        <div class="tab-pane active" id="tabPaneEyes">
+          <div class="slider-grid">
+            <div class="slider-item">
+              <label><span>水平偏移 (X)</span><span class="val" id="valOffsetX">0%</span></label>
+              <input type="range" id="offsetX" min="-0.40" max="0.40" step="0.01" value="0" />
+            </div>
+            <div class="slider-item">
+              <label><span>垂直偏移 (Y)</span><span class="val" id="valOffsetY">0%</span></label>
+              <input type="range" id="offsetY" min="-0.40" max="0.40" step="0.01" value="0" />
+            </div>
+            <div class="slider-item">
+              <label><span>眼睛大小</span><span class="val" id="valScale">1.00x</span></label>
+              <input type="range" id="scale" min="0.40" max="1.65" step="0.02" value="1.0" />
+            </div>
+            <div class="slider-item">
+              <label><span>双眼间距</span><span class="val" id="valEyeGap">1.00x</span></label>
+              <input type="range" id="eyeGap" min="0.65" max="1.65" step="0.02" value="1.0" />
+            </div>
+            <div class="slider-item">
+              <label><span>背屏亮度</span><span class="val" id="valBrightness">72%</span></label>
+              <input type="range" id="brightness" min="0.15" max="1.0" step="0.02" value="0.72" />
+            </div>
+            <div class="slider-item">
+              <label><span>完成庆祝时长</span><span class="val" id="valCompletedDur">7s</span></label>
+              <input type="range" id="completedDurationSec" min="3" max="20" step="1" value="7" />
+            </div>
+          </div>
+
+          <div style="margin-top:14px;">
+            <div class="control-label-row">
+              <span>旋转方向</span>
+              <label class="toggle-inline">
+                <input type="checkbox" id="burnInShift" checked /> OLED 防烧屏微移
+              </label>
+            </div>
+            <div class="seg-bar">
+              <button class="seg-btn rot-btn active" data-rot="0" onclick="setRotation(0)">0°</button>
+              <button class="seg-btn rot-btn" data-rot="90" onclick="setRotation(90)">90°</button>
+              <button class="seg-btn rot-btn" data-rot="180" onclick="setRotation(180)">180°</button>
+              <button class="seg-btn rot-btn" data-rot="270" onclick="setRotation(270)">270°</button>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;margin-top:11px;">
+            <button class="btn ghost" onclick="resetCalibration()">恢复全部默认位置</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: Software Logo Calibration -->
+        <div class="tab-pane" id="tabPaneLogo">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <label class="toggle-inline">
+              <input type="checkbox" id="showAppLogo" checked /> 在背屏显示当前运行软件图标
+            </label>
+            <button class="btn ghost" onclick="setLogoPreset(0.06, 0.08)">恢复左上默认</button>
+          </div>
+
+          <div class="corner-grid">
+            <button class="preset-btn" onclick="setLogoPreset(0.06, 0.08)">↖ 左上角（默认）</button>
+            <button class="preset-btn" onclick="setLogoPreset(0.78, 0.08)">↗ 右上角</button>
+            <button class="preset-btn" onclick="setLogoPreset(0.06, 0.74)">↙ 左下角</button>
+            <button class="preset-btn" onclick="setLogoPreset(0.78, 0.74)">↘ 右下角</button>
+          </div>
+
+          <div class="slider-grid">
+            <div class="slider-item">
+              <label><span>Logo 水平位置 (X)</span><span class="val" id="valLogoX">6%</span></label>
+              <input type="range" id="logoX" min="0.00" max="0.90" step="0.01" value="0.06" />
+            </div>
+            <div class="slider-item">
+              <label><span>Logo 垂直位置 (Y)</span><span class="val" id="valLogoY">8%</span></label>
+              <input type="range" id="logoY" min="0.00" max="0.88" step="0.01" value="0.08" />
+            </div>
+            <div class="slider-item" style="grid-column: 1 / -1;">
+              <label><span>Logo 缩放比例</span><span class="val" id="valLogoScale">1.00x</span></label>
+              <input type="range" id="logoScale" min="0.50" max="2.00" step="0.05" value="1.0" />
+            </div>
           </div>
         </div>
       </div>
 
+      <!-- AI Monitors + LAN Connection Card -->
       <div class="card">
-        <h2><span>同 Wi-Fi 内网连接（免数据线）</span></h2>
-        <div class="wifi-box" id="wifiInfo">
-          <div>局域网服务端：<span class="code" id="wsUrlText">ws://...</span></div>
-          <div style="margin-top:6px;">手机打开 App 后将通过 <b>UDP 自动发现</b> 连接本电脑，无需输入 IP。</div>
-          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+        <div class="card-head">
+          <div class="card-title">智能体监听与局域网连接</div>
+          <button class="btn ghost" onclick="installHooks()">刷新 AGY 钩子</button>
+        </div>
+
+        <div class="monitor-grid">
+          <div class="monitor-tile">
+            <div class="monitor-top">
+              <span class="monitor-name">
+                <svg viewBox="0 0 113 113"><path d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z"/></svg>
+                Antigravity
+              </span>
+              <span class="pill" style="padding:3px 8px;font-size:11px;" id="agyPill">检测中</span>
+            </div>
+            <div class="monitor-sub">全局生命周期钩子 · 支持多会话并发与人工提问捕获</div>
+          </div>
+
+          <div class="monitor-tile">
+            <div class="monitor-top">
+              <span class="monitor-name">
+                <svg viewBox="0 0 24 24"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729z"/></svg>
+                Codex
+              </span>
+              <span class="pill" style="padding:3px 8px;font-size:11px;" id="codexPill">检测中</span>
+            </div>
+            <div class="monitor-sub">实时尾随 ~/.codex/sessions · 自动过滤历史旧日志</div>
+          </div>
+        </div>
+
+        <div class="lan-strip">
+          <div class="lan-row">
+            <span>局域网 WebSocket（同 Wi-Fi 自动发现）</span>
+            <span class="code" id="wsUrlText" onclick="copyLanUrl()" title="点击复制">ws://...</span>
+          </div>
+          <div class="lan-row" id="connectedPhonesList">已连接手机：暂无（确保手机与电脑连接同一 Wi-Fi）</div>
+          <div class="lan-actions">
             <a id="apkDownloadLink" href="/download/app.apk" target="_blank">
-              <button class="primary" id="apkBtn" type="button">Wi-Fi 下载手机端 APK</button>
+              <button class="btn primary" id="apkBtn" type="button">Wi-Fi 下载手机端 APK</button>
             </a>
             <a href="/eyes" target="_blank">
-              <button type="button">浏览器全屏打开眼睛页</button>
+              <button class="btn" type="button">浏览器全屏眼睛页</button>
             </a>
-          </div>
-          <div id="connectedPhonesList" style="margin-top:10px;font-size:12px;color:var(--muted);">
-            当前已连接手机：暂无
           </div>
         </div>
       </div>
 
+      <!-- Event Stream Card -->
       <div class="card">
-        <h2><span>实时状态事件流</span></h2>
+        <div class="card-head">
+          <div class="card-title">实时状态事件流</div>
+          <span class="card-sub">最近 25 条</span>
+        </div>
         <div class="log-box" id="eventLog">
           <div class="log-line"><span class="t">--:--:--</span><span>等待 Antigravity 或 Codex 事件...</span></div>
         </div>
       </div>
-    </div>
-  </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
 
   <script>
     const state = {
       mood: 'idle',
       manualOverride: null,
+      testSource: 'antigravity',
+      displaySources: [],
+      lastNonEmptySources: ['antigravity'],
+      pendingInteraction: null,
+      wsUrl: '',
       moodChangedAt: performance.now(),
       config: {
         offsetX: 0, offsetY: 0, scale: 1.0, eyeGap: 1.0,
-        rotation: 0, brightness: 0.72, burnInShift: true, completedDurationSec: 7
+        rotation: 0, brightness: 0.72, burnInShift: true, completedDurationSec: 7,
+        showAppLogo: true, logoX: 0.06, logoY: 0.08, logoScale: 1.0
       }
     };
+
+    const AGY_PATH = new Path2D('M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z');
+    const CODEX_PATH = new Path2D('M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z');
+
+    const SOURCE_PRESET_MAP = {
+      antigravity: ['antigravity'],
+      codex: ['codex'],
+      both: ['antigravity', 'codex'],
+      agy2: ['antigravity', 'antigravity'],
+      codex2: ['codex', 'codex'],
+      multi: ['antigravity', 'antigravity', 'codex'],
+    };
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function switchCalTab(tab) {
+      const isEyes = tab === 'eyes';
+      document.getElementById('tabBtnEyes').classList.toggle('active', isEyes);
+      document.getElementById('tabBtnLogo').classList.toggle('active', !isEyes);
+      document.getElementById('tabPaneEyes').classList.toggle('active', isEyes);
+      document.getElementById('tabPaneLogo').classList.toggle('active', !isEyes);
+    }
+
+    function formatSourcesHuman(list) {
+      if (!list || !list.length) return '无（待机纯白双眼）';
+      const agy = list.filter(x => x === 'antigravity').length;
+      const cdx = list.filter(x => x === 'codex').length;
+      const parts = [];
+      if (agy > 0) parts.push(agy > 1 ? `Antigravity ×${agy}` : 'Antigravity');
+      if (cdx > 0) parts.push(cdx > 1 ? `Codex ×${cdx}` : 'Codex');
+      return parts.join(' + ') || '无';
+    }
+
+    function classifySourceKey(arr) {
+      if (!Array.isArray(arr) || !arr.length) return 'antigravity';
+      const agy = arr.filter(x => x === 'antigravity').length;
+      const cdx = arr.filter(x => x === 'codex').length;
+      if (arr.length >= 3) return 'multi';
+      if (agy === 1 && cdx === 1) return 'both';
+      if (agy === 2 && cdx === 0) return 'agy2';
+      if (cdx === 2 && agy === 0) return 'codex2';
+      if (cdx === 1) return 'codex';
+      return 'antigravity';
+    }
+
+    function copyLanUrl() {
+      if (!state.wsUrl) return;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(state.wsUrl).then(() => showToast('已复制 ' + state.wsUrl)).catch(() => {});
+      }
+    }
 
     const showGuideEl = document.getElementById('showLensGuide');
     const lensSvg = document.getElementById('lensGuideSvg');
@@ -389,8 +965,46 @@
       lensSvg.classList.toggle('hidden', !showGuideEl.checked);
     });
 
+    function renderReadoutAndButtons() {
+      const moodMap = {
+        idle: ['常态待机', 'ok'],
+        working: ['工作中 · 忙碌动效', 'busy'],
+        completed: ['任务完成 · 开心笑眼', 'ok'],
+        needs_action: ['等待人工操作', 'warn'],
+      };
+      const [mText, mClass] = moodMap[state.mood] || ['常态待机', 'ok'];
+      document.getElementById('moodText').textContent = state.manualOverride ? `${mText} · 手动` : mText;
+      document.getElementById('moodDot').className = `dot ${mClass}`;
+
+      document.getElementById('btnAuto').classList.toggle('active', !state.manualOverride && state.mood !== 'completed' && state.mood !== 'needs_action');
+      document.getElementById('btnIdle').classList.toggle('active', state.manualOverride === 'idle');
+      document.getElementById('btnWorking').classList.toggle('active', state.manualOverride === 'working');
+      document.getElementById('btnCompleted').classList.toggle('active', state.mood === 'completed');
+      document.getElementById('btnAttention').classList.toggle('active', state.mood === 'needs_action');
+
+      document.querySelectorAll('.src-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.src === state.testSource);
+      });
+
+      const showLogos = state.config.showAppLogo !== false && state.displaySources.length > 0;
+      document.getElementById('activeLogoReadout').textContent = showLogos
+        ? formatSourcesHuman(state.displaySources)
+        : (state.config.showAppLogo === false ? '已关闭图标显示' : '无（待机纯白双眼）');
+      document.getElementById('stageModeNote').textContent = state.manualOverride
+        ? '手动模拟锁定（点“自动监控”恢复）'
+        : '自动实时监控中';
+    }
+
     function applyDashboardSnapshot(snap) {
       if (!snap) return;
+
+      // Detect stale old backend missing v1.5+ fields
+      const isStaleBackend = !snap.serverVersion || !('displaySources' in snap);
+      document.getElementById('staleBanner').classList.toggle('show', isStaleBackend);
+      if (snap.serverVersion) {
+        document.getElementById('verTag').textContent = `v${snap.serverVersion}`;
+      }
+
       if (snap.mood && snap.mood !== state.mood) {
         state.mood = snap.mood;
         state.moodChangedAt = performance.now();
@@ -398,58 +1012,78 @@
         if (snap.mood === 'working') { anim.workStep = 0; anim.nextWorkStepAt = performance.now(); }
       }
       state.manualOverride = snap.manualOverride || null;
+      if (Array.isArray(snap.displaySources)) {
+        state.displaySources = snap.displaySources;
+        if (state.displaySources.length > 0) state.lastNonEmptySources = state.displaySources;
+      } else if (Array.isArray(snap.activeSources) && state.mood !== 'idle') {
+        state.displaySources = snap.activeSources;
+        if (state.displaySources.length > 0) state.lastNonEmptySources = state.displaySources;
+      } else if (state.mood === 'idle') {
+        state.displaySources = [];
+      }
+
+      if (Array.isArray(snap.manualTestSources)) {
+        state.testSource = classifySourceKey(snap.manualTestSources);
+      }
+
       if (snap.config) {
         state.config = { ...state.config, ...snap.config };
         syncSlidersFromConfig();
       }
 
-      // Mood badge
-      const moodMap = {
-        idle: ['常态待机（纯白双眼）', 'ok'],
-        working: ['工作中 · 忙碌动效', 'busy'],
-        completed: ['任务完成 · 开心笑眼', 'warn'],
-      };
-      const [mText, mClass] = moodMap[state.mood] || ['常态', 'ok'];
-      document.getElementById('moodText').textContent = state.manualOverride ? `${mText} [手动]` : mText;
-      document.getElementById('moodDot').className = `dot ${mClass}`;
+      // Pending human interaction banner
+      state.pendingInteraction = snap.pendingInteraction || null;
+      const intCard = document.getElementById('interactionCard');
+      if (state.pendingInteraction) {
+        intCard.classList.add('show');
+        const srcName = state.pendingInteraction.source === 'codex' ? 'Codex' : 'Antigravity';
+        document.getElementById('interactionTitle').textContent = `需要人工操作 · ${srcName} (${state.pendingInteraction.time || ''})`;
+        document.getElementById('interactionBody').textContent = state.pendingInteraction.content || state.pendingInteraction.title || '';
+        const optsEl = document.getElementById('interactionOpts');
+        const opts = Array.isArray(state.pendingInteraction.options) ? state.pendingInteraction.options : [];
+        optsEl.innerHTML = opts.map(o => `<span class="opt-tag">${escapeHtml(o)}</span>`).join('');
+      } else {
+        intCard.classList.remove('show');
+      }
 
-      // Buttons active state
-      document.getElementById('btnAuto').classList.toggle('active', !state.manualOverride && state.mood !== 'completed');
-      document.getElementById('btnIdle').classList.toggle('active', state.manualOverride === 'idle');
-      document.getElementById('btnWorking').classList.toggle('active', state.manualOverride === 'working');
-      document.getElementById('btnCompleted').classList.toggle('active', state.mood === 'completed');
+      renderReadoutAndButtons();
 
       // Phones
       const pCount = snap.connectedPhoneCount || 0;
       document.getElementById('phoneDot').className = `dot ${pCount > 0 ? 'ok' : ''}`;
-      document.getElementById('phoneCountText').textContent = pCount > 0 ? `已连 ${pCount} 台设备` : '手机未连接';
+      document.getElementById('phoneCountText').textContent = pCount > 0 ? `已连 ${pCount} 台手机` : '手机未连接';
       const phonesEl = document.getElementById('connectedPhonesList');
       if (pCount > 0 && Array.isArray(snap.connectedPhones)) {
-        phonesEl.innerHTML = '已连接设备：' + snap.connectedPhones
-          .map(p => `<span class="code">${p.device || 'Phone'} (${p.ip})</span>`).join(' ');
+        phonesEl.innerHTML = '<span>已连接设备</span><span>' + snap.connectedPhones
+          .map(p => `<span class="code">${escapeHtml(p.device || 'Phone')} (${escapeHtml(p.ip || '')})</span>`).join(' ') + '</span>';
       } else {
-        phonesEl.textContent = '当前已连接手机：暂无（确保手机与电脑处于同一 Wi-Fi）';
+        phonesEl.textContent = '已连接手机：暂无（确保手机与电脑处于同一 Wi-Fi）';
       }
 
       // LAN info & APK
       const lanIp = snap.lanIp || location.hostname;
       const port = snap.httpPort || location.port || 18765;
-      document.getElementById('lanBadge').textContent = `Wi-Fi LAN: ${lanIp}:${port}`;
-      document.getElementById('wsUrlText').textContent = `ws://${lanIp}:${port}/ws`;
+      state.wsUrl = `ws://${lanIp}:${port}/ws`;
+      document.getElementById('lanBadge').textContent = `LAN ${lanIp}:${port}`;
+      document.getElementById('wsUrlText').textContent = state.wsUrl;
       const apkBtn = document.getElementById('apkBtn');
       if (snap.apkAvailable) {
-        apkBtn.textContent = `下载 APK (${snap.apkSizeMB} MB)`;
+        apkBtn.textContent = `Wi-Fi 下载手机端 APK (${snap.apkSizeMB} MB)`;
         apkBtn.disabled = false;
       } else {
         apkBtn.textContent = 'APK 尚未构建';
         apkBtn.disabled = true;
       }
 
-      // Sources
+      // Sources status pills
       const agyPill = document.getElementById('agyPill');
       const activeSources = snap.activeSources || [];
-      if (activeSources.includes('antigravity')) {
-        agyPill.innerHTML = '<span class="dot busy"></span>工作中';
+      const activeCounts = snap.activeSourceCounts || {};
+      const agyCount = activeCounts.antigravity || 0;
+      const codexCount = activeCounts.codex || 0;
+      if (agyCount > 0 || activeSources.includes('antigravity')) {
+        const suffix = agyCount > 1 ? ` ×${agyCount}` : '';
+        agyPill.innerHTML = `<span class="dot busy"></span>工作中${suffix}`;
       } else if (snap.hooksInstalled) {
         agyPill.innerHTML = '<span class="dot ok"></span>已就绪';
       } else {
@@ -457,8 +1091,9 @@
       }
 
       const codexPill = document.getElementById('codexPill');
-      if (activeSources.includes('codex')) {
-        codexPill.innerHTML = '<span class="dot busy"></span>工作中';
+      if (codexCount > 0 || activeSources.includes('codex')) {
+        const suffix = codexCount > 1 ? ` ×${codexCount}` : '';
+        codexPill.innerHTML = `<span class="dot busy"></span>工作中${suffix}`;
       } else if (snap.codexDirExists) {
         codexPill.innerHTML = '<span class="dot ok"></span>监听中';
       } else {
@@ -468,10 +1103,17 @@
       // Event log
       if (Array.isArray(snap.events) && snap.events.length > 0) {
         const logEl = document.getElementById('eventLog');
-        logEl.innerHTML = snap.events.slice(0, 25).map(e =>
-          `<div class="log-line"><span class="t">${e.time}</span><span class="src">[${e.source}]</span><span class="ev">${e.event}</span><span>${e.detail || ''}</span></div>`
-        ).join('');
+        logEl.innerHTML = snap.events.slice(0, 25).map(e => {
+          const evClass = `ev-${e.event || 'idle'}`;
+          return `<div class="log-line"><span class="t">${escapeHtml(e.time)}</span><span class="src">[${escapeHtml(e.source)}]</span><span class="ev ${evClass}">${escapeHtml(e.event)}</span><span>${escapeHtml(e.detail || '')}</span></div>`;
+        }).join('');
       }
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[ch]);
     }
 
     let draggingSlider = false;
@@ -485,6 +1127,10 @@
       document.getElementById('brightness').value = c.brightness;
       document.getElementById('completedDurationSec').value = c.completedDurationSec;
       document.getElementById('burnInShift').checked = !!c.burnInShift;
+      document.getElementById('showAppLogo').checked = c.showAppLogo !== false;
+      document.getElementById('logoX').value = c.logoX ?? 0.06;
+      document.getElementById('logoY').value = c.logoY ?? 0.08;
+      document.getElementById('logoScale').value = c.logoScale ?? 1.0;
       updateSliderLabels();
       document.querySelectorAll('.rot-btn').forEach(btn => {
         btn.classList.toggle('active', Number(btn.dataset.rot) === Number(c.rotation));
@@ -499,12 +1145,16 @@
       document.getElementById('valEyeGap').textContent = `${Number(c.eyeGap).toFixed(2)}x`;
       document.getElementById('valBrightness').textContent = `${Math.round(c.brightness * 100)}%`;
       document.getElementById('valCompletedDur').textContent = `${Math.round(c.completedDurationSec)}s`;
+      document.getElementById('valLogoX').textContent = `${Math.round((c.logoX ?? 0.06) * 100)}%`;
+      document.getElementById('valLogoY').textContent = `${Math.round((c.logoY ?? 0.08) * 100)}%`;
+      document.getElementById('valLogoScale').textContent = `${Number(c.logoScale ?? 1.0).toFixed(2)}x`;
     }
 
     let cfgDebounce = null;
     function pushConfigPatch(patch) {
       state.config = { ...state.config, ...patch };
       updateSliderLabels();
+      renderReadoutAndButtons();
       clearTimeout(cfgDebounce);
       cfgDebounce = setTimeout(() => {
         fetch('/api/config', {
@@ -512,10 +1162,10 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patch),
         }).catch(() => {});
-      }, 60);
+      }, 50);
     }
 
-    ['offsetX', 'offsetY', 'scale', 'eyeGap', 'brightness', 'completedDurationSec'].forEach(id => {
+    ['offsetX', 'offsetY', 'scale', 'eyeGap', 'brightness', 'completedDurationSec', 'logoX', 'logoY', 'logoScale'].forEach(id => {
       const el = document.getElementById(id);
       el.addEventListener('pointerdown', () => { draggingSlider = true; });
       window.addEventListener('pointerup', () => { draggingSlider = false; });
@@ -528,6 +1178,47 @@
       pushConfigPatch({ burnInShift: e.target.checked });
     });
 
+    document.getElementById('showAppLogo').addEventListener('change', (e) => {
+      pushConfigPatch({ showAppLogo: e.target.checked });
+    });
+
+    function setLogoPreset(x, y) {
+      pushConfigPatch({ logoX: x, logoY: y });
+      syncSlidersFromConfig();
+      showToast(`Logo 位置已设为 (${Math.round(x * 100)}%, ${Math.round(y * 100)}%)`);
+    }
+
+    function setTestSource(src) {
+      const targetList = SOURCE_PRESET_MAP[src] || ['antigravity'];
+      state.testSource = src;
+      // Always switch to working preview immediately so the chosen single/multi logo is visible right away!
+      state.mood = 'working';
+      state.manualOverride = 'working';
+      state.displaySources = [...targetList];
+      state.lastNonEmptySources = [...targetList];
+      renderReadoutAndButtons();
+
+      fetch('/api/override', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mood: 'working', source: src, sources: targetList }),
+      })
+        .then(r => r.json())
+        .then(res => {
+          if (Array.isArray(res.displaySources)) {
+            state.displaySources = res.displaySources;
+            if (res.displaySources.length) state.lastNonEmptySources = res.displaySources;
+            renderReadoutAndButtons();
+            showToast(`已切换测试 Logo：${formatSourcesHuman(res.displaySources)}`);
+          } else {
+            document.getElementById('staleBanner').classList.add('show');
+            showToast('后台仍是旧版服务，请重启 start_pc_monitor.bat');
+          }
+        })
+        .catch(() => showToast('连接本地服务失败'));
+    }
+
     function setRotation(rot) {
       pushConfigPatch({ rotation: rot });
       document.querySelectorAll('.rot-btn').forEach(btn => {
@@ -536,24 +1227,66 @@
     }
 
     function resetCalibration() {
-      const def = { offsetX: 0.14, offsetY: 0.0, scale: 0.92, eyeGap: 1.0, rotation: 0 };
+      const def = { offsetX: 0.0, offsetY: 0.0, scale: 1.0, eyeGap: 1.0, rotation: 0, logoX: 0.06, logoY: 0.08, logoScale: 1.0 };
       pushConfigPatch(def);
       syncSlidersFromConfig();
+      showToast('已恢复默认位置与尺寸');
     }
 
     function setOverride(m) {
+      const targetList = SOURCE_PRESET_MAP[state.testSource] || ['antigravity'];
       fetch('/api/override', {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mood: m }),
-      }).catch(() => {});
+        body: JSON.stringify({ mood: m, source: state.testSource, sources: targetList }),
+      })
+        .then(r => r.json())
+        .then(res => {
+          if (res.mood) state.mood = res.mood;
+          if ('manualOverride' in res) state.manualOverride = res.manualOverride;
+          if (Array.isArray(res.displaySources)) {
+            state.displaySources = res.displaySources;
+            if (res.displaySources.length) state.lastNonEmptySources = res.displaySources;
+          }
+          renderReadoutAndButtons();
+        })
+        .catch(() => {});
+    }
+
+    function clearSessions() {
+      fetch('/api/clear-sessions', { method: 'POST', cache: 'no-store' })
+        .then(r => r.ok ? showToast('已清空全部残留忙碌状态') : showToast('后台版本过旧，请重启监控服务'))
+        .catch(() => {});
+    }
+
+    function dismissInteraction() {
+      fetch('/api/dismiss-interaction', { method: 'POST', cache: 'no-store' }).catch(() => {});
+    }
+
+    function simulateInteraction() {
+      const src = state.testSource === 'codex' || state.testSource === 'codex2' ? 'codex' : 'antigravity';
+      const label = src === 'codex' ? 'Codex' : 'Antigravity';
+      fetch('/api/interaction', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: src,
+          kind: 'question',
+          title: `${label} 需要你的确认`,
+          content: `测试模拟：${label} 已准备好执行下一步操作，是否继续部署到手机并推送代码？`,
+          options: ['继续执行', '仅部署不推送', '先暂停'],
+        }),
+      }).then(() => showToast(`已推送模拟人工介入请求 (${label})`)).catch(() => {});
     }
 
     function installHooks() {
       fetch('/api/install-hooks', { method: 'POST' })
         .then(r => r.json())
         .then(res => {
-          if (!res.ok) alert('安装失败: ' + (res.error || '未知错误'));
+          if (res.ok) showToast('Antigravity 全局钩子已刷新');
+          else alert('安装失败: ' + (res.error || '未知错误'));
         }).catch(() => {});
     }
 
@@ -570,10 +1303,10 @@
       ws.onclose = () => setTimeout(connectDashWS, 1500);
       ws.onerror = () => { try { ws.close(); } catch {} };
     }
-    fetch('/api/state').then(r => r.json()).then(applyDashboardSnapshot).catch(() => {});
+    fetch('/api/state', { cache: 'no-store' }).then(r => r.json()).then(applyDashboardSnapshot).catch(() => {});
     connectDashWS();
 
-    // ---------------- 1:1 Eyes Canvas Renderer ----------------
+    // ---------------- 1:1 OLED Eyes Canvas Renderer ----------------
     const canvas = document.getElementById('previewCanvas');
     const ctx = canvas.getContext('2d', { alpha: false });
     const anim = {
@@ -581,7 +1314,8 @@
       nextGazeAt: performance.now() + 3000,
       blink: 0, blinkState: 'open', blinkProgress: 0, doubleBlinkQueued: false,
       nextBlinkAt: performance.now() + 2400,
-      workMix: 0, happyMix: 0, workStep: 0, nextWorkStepAt: 0, popEnergy: 0,
+      workMix: 0, happyMix: 0, attentionMix: 0, logoMix: 0,
+      workStep: 0, nextWorkStepAt: 0, popEnergy: 0,
     };
 
     function resizePreview() {
@@ -663,6 +1397,8 @@
       lastFrame = now;
       const rect = canvas.getBoundingClientRect();
       const w = rect.width, h = rect.height;
+      if (w <= 1 || h <= 1) { requestAnimationFrame(tick); return; }
+
       const t = now / 1000;
       const elapsedMood = (now - state.moodChangedAt) / 1000;
       const mood = state.mood;
@@ -671,6 +1407,9 @@
       const smooth = 1 - Math.exp(-dt * 9.5);
       anim.workMix = lerp(anim.workMix, mood === 'working' ? 1 : 0, smooth);
       anim.happyMix = lerp(anim.happyMix, mood === 'completed' ? 1 : 0, smooth);
+      anim.attentionMix = lerp(anim.attentionMix, mood === 'needs_action' ? 1 : 0, smooth);
+      const wantLogo = c.showAppLogo !== false && state.displaySources.length > 0;
+      anim.logoMix = lerp(anim.logoMix, wantLogo ? 1 : 0, smooth);
       anim.popEnergy *= Math.exp(-dt * 5.2);
 
       if (mood === 'idle') {
@@ -703,7 +1442,15 @@
           anim.targetGazeY = -0.45;
         }
         if (anim.blinkState === 'open' && now >= anim.nextBlinkAt) {
-          anim.blinkState = 'closing'; anim.blinkProgress = 0; anim.doubleBlinkQueued = false;
+          anim.blinkState = 'closing'; anim.blinkProgress = 0;
+          anim.doubleBlinkQueued = false;
+        }
+      } else if (mood === 'needs_action') {
+        anim.targetGazeX = Math.sin(t * 1.8) * 0.28;
+        anim.targetGazeY = -0.16;
+        if (anim.blinkState === 'open' && now >= anim.nextBlinkAt) {
+          anim.blinkState = 'closing'; anim.blinkProgress = 0;
+          anim.doubleBlinkQueued = false;
         }
       } else {
         anim.targetGazeX = 0; anim.targetGazeY = 0;
@@ -718,7 +1465,7 @@
         if (anim.blinkProgress <= 0) {
           anim.blinkProgress = 0; anim.blink = 0;
           if (anim.doubleBlinkQueued) { anim.doubleBlinkQueued = false; anim.blinkState = 'closing'; }
-          else { anim.blinkState = 'open'; anim.nextBlinkAt = now + 2800 + Math.random() * 2800; }
+          else { anim.blinkState = 'open'; anim.nextBlinkAt = now + 2800 + Math.random() * 2600; }
         } else {
           anim.blink = anim.blinkProgress * anim.blinkProgress;
         }
@@ -731,11 +1478,21 @@
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, w, h);
 
+      // Safe zone mirrors Xiaomi 17 Pro Max Display 1 cutout (left ~34% camera deco)
+      const safeLeft = w * 0.343;
+      const safeW = w * 0.615;
+      const safeH = h * 0.86;
+      const safeCenterX = safeLeft + safeW * 0.5;
+      const safeCenterY = h * 0.5;
+
+      const burnX = c.burnInShift ? Math.sin(t * 0.045) * 3.0 : 0;
+      const burnY = c.burnInShift ? Math.cos(t * 0.032) * 2.0 : 0;
+
       ctx.save();
-      ctx.translate(w * 0.5 + (c.offsetX || 0) * w, h * 0.5 + (c.offsetY || 0) * h);
+      ctx.translate(safeCenterX + (c.offsetX || 0) * safeW + burnX, safeCenterY + (c.offsetY || 0) * safeH + burnY);
       ctx.rotate(((c.rotation || 0) * Math.PI) / 180);
 
-      const baseUnit = Math.min(w, h) * 0.34 * (c.scale || 1.0);
+      const baseUnit = Math.min(safeW, safeH) * 0.36 * (c.scale || 1.0);
       const eyeBaseW = baseUnit * 0.72;
       const eyeBaseH = baseUnit * 0.94;
       const gap = baseUnit * 1.18 * (c.eyeGap || 1.0);
@@ -747,10 +1504,14 @@
       const happyWave = Math.max(0, Math.sin(elapsedMood * 5.2)) * Math.exp(-elapsedMood * 0.28);
       const happyBounceY = (-baseUnit * 0.14 * happyWave - baseUnit * 0.08 * anim.popEnergy) * anim.happyMix;
       const happyScale = 1 + (0.11 * anim.popEnergy + 0.05 * happyWave) * anim.happyMix;
+      const attentionBob = Math.sin(t * 3.0) * baseUnit * 0.03 * anim.attentionMix;
+
+      const leftBoost = (1 + clamp(-anim.gazeX, -0.3, 0.3) * 0.07) * lerp(1.0, 1.14, anim.attentionMix);
+      const rightBoost = (1 + clamp(anim.gazeX, -0.3, 0.3) * 0.07) * lerp(1.0, 0.84, anim.attentionMix);
 
       const leftX = -gap * 0.5 + anim.gazeX * baseUnit * 0.24;
       const rightX = gap * 0.5 + anim.gazeX * baseUnit * 0.24;
-      const commonY = anim.gazeY * baseUnit * 0.14 + idleBreathY + workBobY + happyBounceY;
+      const commonY = anim.gazeY * baseUnit * 0.14 + idleBreathY + workBobY + happyBounceY + attentionBob;
 
       const curW = eyeBaseW * lerp(1.0, 1.10, anim.blink) * (1 + workSquash) * happyScale;
       const curH = eyeBaseH * lerp(1.0, 0.80, anim.workMix) * lerp(1.0, 0.06, anim.blink) * (1 - workSquash * 0.8) * happyScale;
@@ -759,8 +1520,8 @@
 
       const normalAlpha = alpha * (1 - anim.happyMix);
       if (normalAlpha > 0.01) {
-        drawRoundedEye(leftX, commonY, curW, curH, radius, slant, normalAlpha);
-        drawRoundedEye(rightX, commonY, curW, curH, radius, -slant, normalAlpha);
+        drawRoundedEye(leftX, commonY, curW * leftBoost, curH * leftBoost, radius, slant, normalAlpha);
+        drawRoundedEye(rightX, commonY, curW * rightBoost, curH * rightBoost, radius, -slant, normalAlpha);
       }
 
       const happyAlpha = alpha * anim.happyMix;
@@ -795,6 +1556,54 @@
       }
 
       ctx.restore();
+
+      // Active Antigravity / Codex monochrome logos inside safe area (supports multi-agent)
+      if (anim.logoMix > 0.01) {
+        const list = state.displaySources.length > 0 ? state.displaySources : state.lastNonEmptySources;
+        if (list.length > 0) {
+          ctx.save();
+          ctx.translate(safeCenterX + burnX, safeCenterY + burnY);
+          ctx.rotate(((c.rotation || 0) * Math.PI) / 180);
+          const rot90 = ((c.rotation || 0) % 180) !== 0;
+          const rw = rot90 ? safeH : safeW;
+          const rh = rot90 ? safeW : safeH;
+          const visible = list.slice(0, 4);
+          const overflow = list.length - visible.length;
+          const crowdScale = visible.length >= 3 ? 0.88 : 1.0;
+          const lSize = Math.min(rw, rh) * 0.145 * (c.logoScale || 1.0) * crowdScale;
+          const lGap = lSize * (visible.length >= 3 ? 0.20 : 0.26);
+          const extraW = overflow > 0 ? (lGap + lSize * 0.85) : 0;
+          const totalW = visible.length * lSize + Math.max(0, visible.length - 1) * lGap + extraW;
+          const pad = lSize * 0.18;
+          const rawLx = -rw * 0.5 + clamp(c.logoX ?? 0.06, 0, 0.92) * rw;
+          const lx = clamp(rawLx, -rw * 0.5 + pad, Math.max(-rw * 0.5 + pad, rw * 0.5 - pad - totalW));
+          const rawLy = -rh * 0.5 + clamp(c.logoY ?? 0.08, 0, 0.90) * rh;
+          const ly = clamp(rawLy, -rh * 0.5 + pad, Math.max(-rh * 0.5 + pad, rh * 0.5 - pad - lSize));
+          const breath = mood === 'working' ? (0.82 + 0.18 * Math.sin(t * 3.2)) : 1.0;
+          const lAlpha = alpha * anim.logoMix * breath;
+          visible.forEach((src, idx) => {
+            ctx.save();
+            ctx.translate(lx + idx * (lSize + lGap), ly);
+            ctx.fillStyle = `rgba(255,255,255,${lAlpha})`;
+            if (src === 'antigravity') {
+              ctx.scale(lSize / 113, lSize / 113);
+              ctx.fill(AGY_PATH);
+            } else if (src === 'codex') {
+              ctx.scale(lSize / 24, lSize / 24);
+              ctx.fill(CODEX_PATH);
+            }
+            ctx.restore();
+          });
+          if (overflow > 0) {
+            ctx.fillStyle = `rgba(255,255,255,${lAlpha})`;
+            ctx.font = `600 ${Math.round(lSize * 0.55)}px "Segoe UI", sans-serif`;
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`+${overflow}`, lx + visible.length * (lSize + lGap), ly + lSize * 0.52);
+          }
+          ctx.restore();
+        }
+      }
+
       requestAnimationFrame(tick);
     }
     requestAnimationFrame(tick);

@@ -26,6 +26,7 @@ from aiohttp import WSMsgType, web
 
 from codex_watcher import CodexSessionWatcher
 import install_hooks
+import reply_bridge
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PC_DIR = Path(__file__).resolve().parent
@@ -41,13 +42,17 @@ UDP_DISCOVERY_PORT = int(os.environ.get("REAR_EYES_UDP_PORT", "18766"))
 DISCOVERY_MAGIC = "DISCOVER_XIAOMI_REAR_EYES"
 
 DEFAULT_DISPLAY_CONFIG: Dict[str, Any] = {
-    "offsetX": 0.0,            # -0.45 .. +0.45 (fraction of rear screen width)
-    "offsetY": 0.0,            # -0.45 .. +0.45 (fraction of rear screen height)
+    "offsetX": 0.0,            # -0.45 .. +0.45 (fraction of rear screen safe width)
+    "offsetY": 0.0,            # -0.45 .. +0.45 (fraction of rear screen safe height)
     "scale": 1.0,              # 0.4 .. 1.8
     "eyeGap": 1.0,             # 0.6 .. 1.8
     "rotation": 0,             # 0, 90, 180, 270
     "brightness": 0.72,        # 0.15 .. 1.0
     "burnInShift": True,       # subtle OLED pixel drift
+    "showAppLogo": True,       # show active Antigravity / Codex monochrome logo
+    "logoX": 0.06,             # 0.0 .. 0.92 (normalized top-left X inside safe area)
+    "logoY": 0.08,             # 0.0 .. 0.90 (normalized top-left Y inside safe area)
+    "logoScale": 1.0,          # 0.5 .. 2.0
     "completedDurationSec": 7.0,
     "staleTimeoutSec": 420.0,
 }
@@ -121,6 +126,10 @@ class RearEyesServer:
         self.config: Dict[str, Any] = self._load_config()
         self.mood: str = "idle"  # idle | working | completed
         self.manual_override: Optional[str] = None
+        self.manual_test_sources: List[str] = ["antigravity"]
+        self.completed_sources: List[str] = []
+        self.pending_interaction: Optional[Dict[str, Any]] = None
+        self.interaction_seq: int = 0
         self.seq: int = 1
         self.active_sessions: Dict[str, ActiveSession] = {}
         self.last_source_seen: Dict[str, float] = {}
@@ -166,13 +175,53 @@ class RearEyesServer:
             }
         )
 
+    def _compute_active_source_instances(self) -> List[str]:
+        """Return every concurrently active supported agent instance (preserving multiplicity)."""
+        supported = {"antigravity", "codex"}
+        sessions = [s for s in self.active_sessions.values() if s.source in supported]
+        sessions.sort(key=lambda s: (0 if s.source == "antigravity" else 1, s.started_at))
+        return [s.source for s in sessions]
+
+    def _compute_display_sources(self) -> List[str]:
+        supported = {"antigravity", "codex"}
+        if self.mood == "idle":
+            return []
+        if self.mood == "needs_action":
+            combined = self._compute_active_source_instances()
+            if self.pending_interaction:
+                src = str(self.pending_interaction.get("source", "")).lower()
+                if src in supported:
+                    # Include pending interaction's source alongside any other active agents
+                    pending_sid = str(self.pending_interaction.get("sessionId", ""))
+                    already_tracked = f"{src}:{pending_sid}" in self.active_sessions
+                    if not already_tracked:
+                        combined.append(src)
+            combined.sort(key=lambda x: 0 if x == "antigravity" else 1)
+            return combined
+        if self.manual_override == "working":
+            return [s for s in self.manual_test_sources if s in supported]
+        if self.mood == "working":
+            return self._compute_active_source_instances()
+        if self.mood == "completed":
+            return [s for s in self.completed_sources if s in supported]
+        return []
+
     def build_state_message(self) -> Dict[str, Any]:
-        active_sources = sorted({s.source for s in self.active_sessions.values()})
+        active_instances = self._compute_active_source_instances()
+        active_sources = sorted(set(active_instances))
+        active_source_counts: Dict[str, int] = {}
+        for src in active_instances:
+            active_source_counts[src] = active_source_counts.get(src, 0) + 1
+        display_sources = self._compute_display_sources()
         return {
             "type": "state",
             "mood": self.mood,
             "manualOverride": self.manual_override,
+            "manualTestSources": self.manual_test_sources,
             "activeSources": active_sources,
+            "activeSourceCounts": active_source_counts,
+            "displaySources": display_sources,
+            "pendingInteraction": self.pending_interaction,
             "activeCount": len(self.active_sessions),
             "seq": self.seq,
             "timestamp": round(time.time(), 3),
@@ -189,6 +238,7 @@ class RearEyesServer:
         ]
         return {
             **self.build_state_message(),
+            "serverVersion": "1.5.3",
             "lanIp": lan_ips[0],
             "lanIps": lan_ips,
             "httpPort": HTTP_PORT,
@@ -229,6 +279,7 @@ class RearEyesServer:
                 await asyncio.sleep(delay)
                 if self.manual_override is None and not self.active_sessions and self.mood == "completed":
                     self.mood = "idle"
+                    self.completed_sources = []
                     self.seq += 1
                     self._log_event("system", "idle", "auto", f"庆祝结束({delay:.0f}s)")
                     await self.broadcast_state()
@@ -237,8 +288,90 @@ class RearEyesServer:
 
         self._completed_task = asyncio.create_task(_return_to_idle())
 
+    async def set_pending_interaction(
+        self,
+        source: str,
+        content: str,
+        title: str = "",
+        kind: str = "question",
+        options: Optional[List[str]] = None,
+        session_id: str = "default",
+        switch_mood_to_attention: bool = True,
+    ) -> Dict[str, Any]:
+        src = (source or "antigravity").lower().strip()
+        src_label = "Antigravity" if src == "antigravity" else ("Codex" if src == "codex" else src)
+        self.interaction_seq += 1
+        clean_opts = [str(o).strip() for o in (options or []) if str(o).strip()][:6]
+        if not clean_opts:
+            clean_opts = reply_bridge.extract_quick_options(content)
+        interaction = {
+            "id": f"int-{self.interaction_seq}-{int(time.time())}",
+            "source": src,
+            "sessionId": session_id,
+            "kind": kind,
+            "title": title or f"{src_label} 需要你的操作或回复",
+            "content": (content or "").strip()[:1200],
+            "options": clean_opts,
+            "time": time.strftime("%H:%M:%S"),
+            "timestamp": round(time.time(), 3),
+        }
+        self.pending_interaction = interaction
+        if switch_mood_to_attention and self.manual_override is None:
+            self._cancel_completed_timer()
+            self.mood = "needs_action"
+        self.seq += 1
+        self._log_event(src, "needs_action", session_id, interaction["title"])
+        await self.broadcast_state()
+        return interaction
+
+    async def dismiss_pending_interaction(self, interaction_id: Optional[str] = None) -> None:
+        if not self.pending_interaction:
+            return
+        if interaction_id and self.pending_interaction.get("id") != interaction_id:
+            return
+        self.pending_interaction = None
+        if self.manual_override is None and self.mood == "needs_action":
+            self.mood = "working" if self.active_sessions else "idle"
+        self.seq += 1
+        await self.broadcast_state()
+
+    async def handle_user_reply(
+        self,
+        source: str,
+        text: str,
+        interaction_id: Optional[str] = None,
+        auto_submit: bool = True,
+    ) -> tuple[bool, str]:
+        target_src = source
+        if not target_src and self.pending_interaction:
+            target_src = str(self.pending_interaction.get("source", "antigravity"))
+        target_src = (target_src or "antigravity").lower().strip()
+
+        ok, msg = await asyncio.to_thread(
+            reply_bridge.deliver_reply_to_desktop, target_src, text, auto_submit
+        )
+        self._log_event("phone_reply", target_src, interaction_id or "manual", f"{text[:40]} -> {msg}")
+        if ok:
+            if self.pending_interaction and (
+                not interaction_id or self.pending_interaction.get("id") == interaction_id
+            ):
+                self.pending_interaction = None
+            if self.manual_override is None and self.mood == "needs_action":
+                self.mood = "working" if self.active_sessions else "idle"
+            self.seq += 1
+            await self.broadcast_state()
+        else:
+            await self.broadcast_dashboard_only()
+        return ok, msg
+
     async def handle_agent_event(
-        self, source: str, event: str, session_id: str, detail: str = ""
+        self,
+        source: str,
+        event: str,
+        session_id: str,
+        detail: str = "",
+        message: str = "",
+        options: Optional[List[str]] = None,
     ) -> None:
         now = time.time()
         source = (source or "unknown").lower().strip()
@@ -247,6 +380,18 @@ class RearEyesServer:
         key = f"{source}:{session_id}"
         self.last_source_seen[source] = now
 
+        if event == "needs_action":
+            await self.set_pending_interaction(
+                source=source,
+                content=message or detail or "智能体正在等待你的输入",
+                kind="question",
+                options=options,
+                session_id=session_id,
+                switch_mood_to_attention=True,
+            )
+            return
+
+        prev_display_sources = self._compute_display_sources()
         changed = False
         if event in ("working", "busy", "start", "running"):
             existing = self.active_sessions.get(key)
@@ -261,14 +406,35 @@ class RearEyesServer:
                     updated_at=now,
                     detail=detail,
                 )
+            # Clear pending interaction from the same source once it resumes working
+            if self.pending_interaction and self.pending_interaction.get("source") == source:
+                self.pending_interaction = None
+                changed = True
             if self.manual_override is None:
                 self._cancel_completed_timer()
+                self.completed_sources = []
                 if self.mood != "working":
                     self.mood = "working"
                     changed = True
 
         elif event in ("completed", "done", "finish", "finished"):
             self.active_sessions.pop(key, None)
+            needs_human = bool(message) and reply_bridge.detect_needs_human_action(message)
+            if needs_human:
+                src_label = "Antigravity" if source == "antigravity" else ("Codex" if source == "codex" else source)
+                self.interaction_seq += 1
+                self.pending_interaction = {
+                    "id": f"int-{self.interaction_seq}-{int(time.time())}",
+                    "source": source,
+                    "sessionId": session_id,
+                    "kind": "question",
+                    "title": f"{src_label} 需要你的确认或回复",
+                    "content": message.strip()[:1200],
+                    "options": reply_bridge.extract_quick_options(message),
+                    "time": time.strftime("%H:%M:%S"),
+                    "timestamp": round(time.time(), 3),
+                }
+                changed = True
             if self.manual_override is None:
                 if self.active_sessions:
                     if self.mood != "working":
@@ -276,6 +442,7 @@ class RearEyesServer:
                         changed = True
                 else:
                     self.mood = "completed"
+                    self.completed_sources = [source] if source in ("antigravity", "codex") else []
                     changed = True
                     self._schedule_idle_after_completed()
 
@@ -283,9 +450,13 @@ class RearEyesServer:
             self.active_sessions.pop(key, None)
             if self.manual_override is None and not self.active_sessions:
                 self._cancel_completed_timer()
+                self.completed_sources = []
                 if self.mood != "idle":
                     self.mood = "idle"
                     changed = True
+
+        if self._compute_display_sources() != prev_display_sources:
+            changed = True
 
         self._log_event(source, event, session_id, detail)
 
@@ -293,37 +464,69 @@ class RearEyesServer:
             self.seq += 1
             await self.broadcast_state()
         else:
-            # Notify dashboards of event log update even when mood stays working
             await self.broadcast_dashboard_only()
 
     def thread_safe_event(
-        self, source: str, event: str, session_id: str, detail: str = ""
+        self,
+        source: str,
+        event: str,
+        session_id: str,
+        detail: str = "",
+        message: str = "",
+        options: Optional[List[str]] = None,
     ) -> None:
         if self._loop and self._loop.is_running():
             asyncio.run_coroutine_threadsafe(
-                self.handle_agent_event(source, event, session_id, detail),
+                self.handle_agent_event(source, event, session_id, detail, message, options),
                 self._loop,
             )
 
-    async def set_manual_override(self, mood: str) -> None:
+    async def set_manual_override(
+        self,
+        mood: str,
+        source: Optional[str] = None,
+        sources: Optional[List[str]] = None,
+    ) -> None:
+        supported = {"antigravity", "codex"}
+        if isinstance(sources, list):
+            clean_list = [str(x).lower().strip() for x in sources if str(x).lower().strip() in supported]
+            if clean_list:
+                self.manual_test_sources = clean_list[:6]
+        elif source is not None:
+            s = source.lower().strip()
+            if s == "both":
+                self.manual_test_sources = ["antigravity", "codex"]
+            elif s == "agy2":
+                self.manual_test_sources = ["antigravity", "antigravity"]
+            elif s == "codex2":
+                self.manual_test_sources = ["codex", "codex"]
+            elif s == "multi":
+                self.manual_test_sources = ["antigravity", "antigravity", "codex"]
+            elif s in supported:
+                self.manual_test_sources = [s]
+
         mood = mood.lower().strip()
         if mood in ("auto", "none", ""):
             self.manual_override = None
+            self.pending_interaction = None
             self._cancel_completed_timer()
+            self.completed_sources = []
             self.mood = "working" if self.active_sessions else "idle"
             self._log_event("manual", "auto", "override", "恢复自动监控")
         elif mood in ("idle", "working", "completed"):
+            self.pending_interaction = None
             if mood == "completed":
-                # Completed test plays celebration and returns to idle automatically
                 self.manual_override = None
                 self.mood = "completed"
+                self.completed_sources = list(self.manual_test_sources)
                 self._schedule_idle_after_completed()
-                self._log_event("manual", "completed", "test", "手动触发完成动效")
+                self._log_event("manual", "completed", "test", f"手动触发完成动效 ({'+'.join(self.completed_sources)})")
             else:
                 self.manual_override = mood
                 self._cancel_completed_timer()
+                self.completed_sources = []
                 self.mood = mood
-                self._log_event("manual", mood, "override", f"手动锁定为 {mood}")
+                self._log_event("manual", mood, "override", f"手动锁定为 {mood} ({'+'.join(self.manual_test_sources)})")
         else:
             return
         self.seq += 1
@@ -336,6 +539,9 @@ class RearEyesServer:
             "scale": (0.35, 2.0),
             "eyeGap": (0.55, 2.0),
             "brightness": (0.12, 1.0),
+            "logoX": (0.0, 0.92),
+            "logoY": (0.0, 0.90),
+            "logoScale": (0.45, 2.2),
             "completedDurationSec": (1.5, 60.0),
             "staleTimeoutSec": (60.0, 3600.0),
         }
@@ -359,11 +565,12 @@ class RearEyesServer:
             except (ValueError, TypeError):
                 pass
 
-        if "burnInShift" in patch:
-            b = bool(patch["burnInShift"])
-            if self.config.get("burnInShift") != b:
-                self.config["burnInShift"] = b
-                changed = True
+        for bool_key in ("burnInShift", "showAppLogo"):
+            if bool_key in patch:
+                b = bool(patch[bool_key])
+                if self.config.get(bool_key) != b:
+                    self.config[bool_key] = b
+                    changed = True
 
         if changed:
             self._save_config()
@@ -491,10 +698,16 @@ class RearEyesServer:
     # ---------------- HTTP / WS Handlers ----------------
 
     async def http_index(self, request: web.Request) -> web.StreamResponse:
-        return web.FileResponse(WEB_DIR / "index.html")
+        return web.FileResponse(
+            WEB_DIR / "index.html",
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+        )
 
     async def http_eyes_web(self, request: web.Request) -> web.StreamResponse:
-        return web.FileResponse(WEB_DIR / "eyes.html")
+        return web.FileResponse(
+            WEB_DIR / "eyes.html",
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+        )
 
     async def http_get_state(self, request: web.Request) -> web.Response:
         return web.json_response(self.build_dashboard_snapshot())
@@ -509,7 +722,61 @@ class RearEyesServer:
             event=str(data.get("event", "")),
             session_id=str(data.get("sessionId", "default")),
             detail=str(data.get("detail", "")),
+            message=str(data.get("message", "")),
+            options=data.get("options") if isinstance(data.get("options"), list) else None,
         )
+        return web.json_response({"ok": True, "mood": self.mood})
+
+    async def http_post_interaction(self, request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except Exception:
+            return web.json_response({"ok": False, "error": "invalid json"}, status=400)
+        interaction = await self.set_pending_interaction(
+            source=str(data.get("source", "antigravity")),
+            content=str(data.get("content", "")),
+            title=str(data.get("title", "")),
+            kind=str(data.get("kind", "question")),
+            options=data.get("options") if isinstance(data.get("options"), list) else None,
+            session_id=str(data.get("sessionId", "default")),
+            switch_mood_to_attention=bool(data.get("switchMood", True)),
+        )
+        return web.json_response({"ok": True, "interaction": interaction})
+
+    async def http_post_reply(self, request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except Exception:
+            return web.json_response({"ok": False, "message": "invalid json"}, status=400)
+        ok, msg = await self.handle_user_reply(
+            source=str(data.get("source", "")),
+            text=str(data.get("text", "")),
+            interaction_id=data.get("interactionId"),
+            auto_submit=bool(data.get("autoSubmit", True)),
+        )
+        return web.json_response({"ok": ok, "message": msg})
+
+    async def http_post_dismiss_interaction(self, request: web.Request) -> web.Response:
+        interaction_id = None
+        try:
+            data = await request.json()
+            if isinstance(data, dict):
+                interaction_id = data.get("interactionId")
+        except Exception:
+            pass
+        await self.dismiss_pending_interaction(interaction_id)
+        return web.json_response({"ok": True})
+
+    async def http_post_clear_sessions(self, request: web.Request) -> web.Response:
+        self.active_sessions.clear()
+        self.pending_interaction = None
+        self.completed_sources = []
+        self.manual_override = None
+        self._cancel_completed_timer()
+        self.mood = "idle"
+        self.seq += 1
+        self._log_event("manual", "clear_sessions", "reset", "手动清空残留活跃会话")
+        await self.broadcast_state()
         return web.json_response({"ok": True, "mood": self.mood})
 
     async def http_post_override(self, request: web.Request) -> web.Response:
@@ -517,8 +784,20 @@ class RearEyesServer:
             data = await request.json()
         except Exception:
             return web.json_response({"ok": False}, status=400)
-        await self.set_manual_override(str(data.get("mood", "auto")))
-        return web.json_response({"ok": True, "mood": self.mood})
+        await self.set_manual_override(
+            str(data.get("mood", "auto")),
+            source=data.get("source"),
+            sources=data.get("sources") if isinstance(data.get("sources"), list) else None,
+        )
+        return web.json_response(
+            {
+                "ok": True,
+                "mood": self.mood,
+                "manualOverride": self.manual_override,
+                "manualTestSources": self.manual_test_sources,
+                "displaySources": self._compute_display_sources(),
+            }
+        )
 
     async def http_post_config(self, request: web.Request) -> web.Response:
         try:
@@ -595,6 +874,21 @@ class RearEyesServer:
                         await self.broadcast_dashboard_only()
                     elif msg_type == "ping":
                         await ws.send_str(json.dumps({"type": "pong", "ts": time.time()}))
+                    elif msg_type == "reply":
+                        ok, reply_msg = await self.handle_user_reply(
+                            source=str(data.get("source", "")),
+                            text=str(data.get("text", "")),
+                            interaction_id=data.get("interactionId"),
+                            auto_submit=bool(data.get("autoSubmit", True)),
+                        )
+                        await ws.send_str(
+                            json.dumps(
+                                {"type": "reply_ack", "ok": ok, "message": reply_msg},
+                                ensure_ascii=False,
+                            )
+                        )
+                    elif msg_type == "dismiss_interaction":
+                        await self.dismiss_pending_interaction(data.get("interactionId"))
                 elif msg.type == WSMsgType.ERROR:
                     break
         finally:
@@ -613,7 +907,7 @@ class RearEyesServer:
         self._codex_watcher.start()
         lan_ip = get_lan_ips()[0]
         print("=" * 60)
-        print("  小米 17 Pro Max 背屏小眼睛 — PC 局域网监控服务已启动")
+        print("  小米 17 Pro Max 背屏小眼睛 — PC 局域网监控服务 v1.5.3 已启动")
         print(f"  本机控制台 : http://127.0.0.1:{HTTP_PORT}")
         print(f"  局域网地址 : http://{lan_ip}:{HTTP_PORT}")
         print(f"  WebSocket  : ws://{lan_ip}:{HTTP_PORT}/ws")
@@ -643,6 +937,10 @@ class RearEyesServer:
         app.router.add_get("/eyes", self.http_eyes_web)
         app.router.add_get("/api/state", self.http_get_state)
         app.router.add_post("/api/event", self.http_post_event)
+        app.router.add_post("/api/interaction", self.http_post_interaction)
+        app.router.add_post("/api/reply", self.http_post_reply)
+        app.router.add_post("/api/dismiss-interaction", self.http_post_dismiss_interaction)
+        app.router.add_post("/api/clear-sessions", self.http_post_clear_sessions)
         app.router.add_post("/api/override", self.http_post_override)
         app.router.add_post("/api/config", self.http_post_config)
         app.router.add_post("/api/install-hooks", self.http_install_hooks)

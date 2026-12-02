@@ -17,7 +17,7 @@ import java.lang.ref.WeakReference
  * Pure pitch-black fullscreen activity rendered on Xiaomi 17 Pro Max rear display (Display 1).
  * Strictly displays ONLY the minimalist cute white eyes — zero text, zero borders, zero clutter.
  * Automatically reads `display.cutout` to avoid the rear camera lenses.
- * Triple-tap anywhere to exit cleanly.
+ * Triple-tap anywhere to exit cleanly and stop always-on guard.
  */
 class RearEyesActivity : AppCompatActivity() {
 
@@ -33,19 +33,75 @@ class RearEyesActivity : AppCompatActivity() {
             private set
 
         fun finishIfRunning() {
-            currentRef?.get()?.finish()
+            currentRef?.get()?.let { act ->
+                act.runOnUiThread { act.finish() }
+            }
+        }
+
+        fun setCoverBlackout(covered: Boolean) {
+            currentRef?.get()?.let { act ->
+                act.runOnUiThread {
+                    // Strictly ONLY apply blackout when running on the rear display (Display 1).
+                    // Never dim or black out the main front display (Display 0).
+                    if (!isRunningOnRear) return@runOnUiThread
+                    act.applyCoverBlackout(covered)
+                }
+            }
+        }
+
+        fun setRenderPaused(paused: Boolean) {
+            currentRef?.get()?.let { act ->
+                act.runOnUiThread {
+                    act.applyRenderPaused(paused)
+                }
+            }
+        }
+
+        fun setKeepScreenOnFlag(keepOn: Boolean) {
+            currentRef?.get()?.let { act ->
+                act.runOnUiThread {
+                    if (!isRunningOnRear && !keepOn) return@runOnUiThread
+                    if (keepOn) {
+                        act.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+            }
         }
     }
 
-    private lateinit var eyesView: RearEyesView
+    private var eyesView: RearEyesView? = null
     private var tapCount = 0
     private var lastTapMs = 0L
     private var moveAttempted = false
+    private var coverBlackout = false
+    private var configuredBrightness = 0.72f
 
     private val stateListener: (ConnectionState) -> Unit = { st ->
-        eyesView.setMood(st.mood)
-        eyesView.setEyeConfig(st.config)
+        eyesView?.setMood(st.mood)
+        eyesView?.setActiveSources(st.displaySources)
+        eyesView?.setEyeConfig(st.config)
         applyScreenBrightness(st.config.brightness)
+    }
+
+    fun applyRenderPaused(paused: Boolean) {
+        eyesView?.setRenderPaused(paused)
+    }
+
+    fun applyCoverBlackout(covered: Boolean) {
+        coverBlackout = covered
+        eyesView?.setRenderPaused(covered)
+        val lp = window.attributes
+        if (covered) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // Pure-black OLED + BRIGHTNESS_OVERRIDE_OFF affects ONLY this Display 1 window
+            lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF
+        } else {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            lp.screenBrightness = configuredBrightness.coerceIn(0.08f, 1.0f)
+        }
+        window.attributes = lp
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,8 +125,9 @@ class RearEyesActivity : AppCompatActivity() {
             }
         }
 
-        eyesView = RearEyesView(this)
-        setContentView(eyesView)
+        val view = RearEyesView(this)
+        eyesView = view
+        setContentView(view)
         enterImmersiveMode()
         applyRearCutoutSafeArea()
 
@@ -89,6 +146,12 @@ class RearEyesActivity : AppCompatActivity() {
         if (currentDisplayId != Display.DEFAULT_DISPLAY) {
             isRunningOnRear = true
             RearDisplayLauncher.onShownOnRearAsync(currentDisplayId)
+            if (RearSettings.isAlwaysOnEnabled(this) || RearSettings.isCoverProtectEnabled(this)) {
+                RearKeepAliveService.startOrRefresh(this)
+            }
+            if (RearKeepAliveService.isBackCurrentlyCovered && RearSettings.isCoverProtectEnabled(this)) {
+                applyCoverBlackout(true)
+            }
             return
         }
 
@@ -99,7 +162,6 @@ class RearEyesActivity : AppCompatActivity() {
         if (wantRear && !moveAttempted) {
             moveAttempted = true
             if (RearDisplayLauncher.isShizukuReady()) {
-                // HyperOS placed us on Display 0; move our isolated task stack to Display 1
                 RearDisplayLauncher.moveTaskToRearAsync(this, taskId) { ok ->
                     if (!ok && !allowMainPreview) {
                         Toast.makeText(
@@ -113,7 +175,7 @@ class RearEyesActivity : AppCompatActivity() {
             } else if (!allowMainPreview) {
                 Toast.makeText(
                     applicationContext,
-                    "澎湃 OS 未允许无权限直投到背屏：请安装 Shizuku（无线调试免 Root 激活）后重试，或点“主屏全屏预览”配合背屏切换器使用",
+                    "澎湃 OS 未允许无权限直投到背屏：请安装 Shizuku（无线调试免 Root 激活）后重试",
                     Toast.LENGTH_LONG
                 ).show()
                 finish()
@@ -129,7 +191,7 @@ class RearEyesActivity : AppCompatActivity() {
             }
             val cutout = d?.cutout
             if (cutout != null) {
-                eyesView.setSafeCutoutInsets(
+                eyesView?.setSafeCutoutInsets(
                     cutout.safeInsetLeft,
                     cutout.safeInsetTop,
                     cutout.safeInsetRight,
@@ -177,7 +239,7 @@ class RearEyesActivity : AppCompatActivity() {
             if (tapCount >= 3) {
                 tapCount = 0
                 if (isRunningOnRear) {
-                    RearDisplayLauncher.restoreXiaomiRearAsync(this)
+                    RearKeepAliveService.stopAndRestore(this)
                 }
                 finish()
                 return true
@@ -196,6 +258,8 @@ class RearEyesActivity : AppCompatActivity() {
 
     private fun applyScreenBrightness(brightness: Float) {
         val target = brightness.coerceIn(0.08f, 1.0f)
+        configuredBrightness = target
+        if (coverBlackout) return
         val lp = window.attributes
         if (kotlin.math.abs(lp.screenBrightness - target) > 0.02f) {
             lp.screenBrightness = target
