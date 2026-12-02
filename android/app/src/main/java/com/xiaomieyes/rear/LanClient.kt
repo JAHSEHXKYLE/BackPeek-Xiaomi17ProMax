@@ -132,9 +132,9 @@ object LanClient {
                 id = "local-${System.currentTimeMillis()}",
                 source = nextSources.firstOrNull() ?: "antigravity",
                 kind = "question",
-                title = "本地测试：智能体等待你的回复",
-                content = "这是一个本地模拟的人工介入提示，你可以在下方输入回复测试交互界面。",
-                options = listOf("继续执行", "跳过此步"),
+                title = "本地测试：智能体有疑问等待你的回复",
+                content = "测试模拟：智能体已准备好下一步方案，请确认希望执行哪一项？\n1. 继续执行并构建最新 APK\n2. 仅保留当前修改\n3. 先暂停等待指令",
+                options = listOf("1. 继续执行并构建最新 APK", "2. 仅保留当前修改", "3. 先暂停等待指令"),
                 time = "本地测试",
             )
         } else {

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -13,13 +14,16 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
@@ -68,10 +72,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvReplyFeedback: TextView
     private lateinit var btnTargetAgy: Button
     private lateinit var btnTargetCodex: Button
+    private lateinit var btnOpenPopupDialog: Button
     private lateinit var btnDismissInteraction: Button
 
     private var selectedReplyTarget: String = "antigravity"
     private var renderedInteractionId: String? = null
+    private var interactionDialog: AlertDialog? = null
+    private var activeDialogInteractionId: String? = null
+    private var snoozedDialogInteractionId: String? = null
+    private var forceOpenPopupPending: Boolean = false
+    private var isActivityResumed: Boolean = false
 
     private val shizukuBinderListener = Shizuku.OnBinderReceivedListener {
         runOnUiThread { refreshStatusCards() }
@@ -106,7 +116,7 @@ class MainActivity : AppCompatActivity() {
             EyeMood.IDLE -> "常态（两只白色眼睛）"
             EyeMood.WORKING -> "工作中（忙碌动效）"
             EyeMood.COMPLETED -> "任务完成（开心笑眼）"
-            EyeMood.NEEDS_ACTION -> "等待人工操作/回复"
+            EyeMood.NEEDS_ACTION -> "疑问等待中（请及时回复）"
         }
         val srcTag = if (st.displaySources.isNotEmpty()) {
             val agy = st.displaySources.count { it == "antigravity" }
@@ -147,8 +157,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIntentExtras(intent: Intent?) {
-        if (intent?.getBooleanExtra("focus_reply", false) == true) {
-            etReplyInput.requestFocus()
+        val openPopup = intent?.getBooleanExtra("open_reply_popup", false) == true
+        val focusReply = intent?.getBooleanExtra("focus_reply", false) == true
+        if (openPopup || focusReply) {
+            snoozedDialogInteractionId = null
+            forceOpenPopupPending = true
+            LanClient.getState().pendingInteraction?.let { pending ->
+                if (isActivityResumed) {
+                    forceOpenPopupPending = false
+                    showInteractionPopupDialog(pending)
+                }
+            }
         }
     }
 
@@ -173,6 +192,22 @@ class MainActivity : AppCompatActivity() {
         refreshStatusCards()
     }
 
+    override fun onResume() {
+        super.onResume()
+        isActivityResumed = true
+        LanClient.getState().pendingInteraction?.let { pending ->
+            if (forceOpenPopupPending || (pending.id != activeDialogInteractionId && pending.id != snoozedDialogInteractionId)) {
+                forceOpenPopupPending = false
+                showInteractionPopupDialog(pending)
+            }
+        }
+    }
+
+    override fun onPause() {
+        isActivityResumed = false
+        super.onPause()
+    }
+
     override fun onStop() {
         LanClient.removeListener(connListener)
         LanClient.removeReplyAckListener(replyAckListener)
@@ -180,6 +215,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        dismissInteractionDialog(snooze = false)
         try {
             Shizuku.removeBinderReceivedListener(shizukuBinderListener)
             Shizuku.removeRequestPermissionResultListener(shizukuPermListener)
@@ -188,17 +224,208 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun dismissInteractionDialog(snooze: Boolean) {
+        if (snooze && activeDialogInteractionId != null) {
+            snoozedDialogInteractionId = activeDialogInteractionId
+        }
+        try {
+            interactionDialog?.dismiss()
+        } catch (_: Exception) {
+        }
+        interactionDialog = null
+        activeDialogInteractionId = null
+    }
+
+    /**
+     * Automatically pops up a high-contrast dark modal dialog inside the phone app whenever
+     * Antigravity or Codex asks a question or presents options requiring user feedback.
+     */
+    private fun showInteractionPopupDialog(interaction: PendingInteraction) {
+        if (isFinishing || isDestroyed) return
+        if (interactionDialog?.isShowing == true && activeDialogInteractionId == interaction.id) return
+
+        dismissInteractionDialog(snooze = false)
+        activeDialogInteractionId = interaction.id
+        selectedReplyTarget = if (interaction.source == "codex") "codex" else "antigravity"
+        updateReplyTargetButtons()
+
+        val srcLabel = if (interaction.source == "codex") "Codex" else "Antigravity"
+        val logoRes = if (interaction.source == "codex") R.drawable.ic_logo_codex else R.drawable.ic_logo_antigravity
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg("#12151F", "#FBBF24", 22)
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+        }
+
+        // Header: Agent Brand Badge + Amber Title + Timestamp
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val logoWrap = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#0A0C12"))
+                setStroke(dp(1), Color.parseColor("#FBBF24"))
+            }
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(logoRes)
+                setColorFilter(Color.WHITE)
+            }, LinearLayout.LayoutParams(dp(20), dp(20)))
+        }
+        headerRow.addView(logoWrap, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) })
+
+        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleCol.addView(TextView(this).apply {
+            text = "$srcLabel 有疑问等待回复"
+            setTextColor(Color.parseColor("#FBBF24"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            paint.isFakeBoldText = true
+        })
+        titleCol.addView(TextView(this).apply {
+            val timePart = if (interaction.time.isNotBlank()) "${interaction.time} · " else ""
+            text = "${timePart}请点选下方选项或直接输入回复"
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        })
+        headerRow.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        container.addView(headerRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        // Scrollable Question Body
+        val bodyScroll = ScrollView(this).apply {
+            background = cardBg("#0A0C12", "#262D40", 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(TextView(this@MainActivity).apply {
+                text = buildString {
+                    if (interaction.title.isNotBlank() && !interaction.content.startsWith(interaction.title)) {
+                        append(interaction.title)
+                        append("\n\n")
+                    }
+                    append(interaction.content.ifBlank { "智能体正在等待你的确认或反馈。" })
+                }
+                setTextColor(Color.parseColor("#F8FAFC"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setLineSpacing(dp(3).toFloat(), 1.0f)
+            })
+        }
+        container.addView(bodyScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(168)
+        ).apply { bottomMargin = dp(12) })
+
+        // Quick 1-Tap Option Buttons (if provided or extracted)
+        if (interaction.options.isNotEmpty()) {
+            container.addView(TextView(this).apply {
+                text = "快捷选项（点击立即回复）："
+                setTextColor(Color.parseColor("#CBD5E1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, 0, 0, dp(6))
+            })
+            val optsCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            for (opt in interaction.options.take(5)) {
+                val optBtn = Button(this).apply {
+                    text = opt
+                    isAllCaps = false
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTextColor(Color.parseColor("#FEF3C7"))
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#1D1B14"))
+                        setStroke(dp(1), Color.parseColor("#926B1F"))
+                        cornerRadius = dp(11).toFloat()
+                    }
+                    setPadding(dp(13), dp(9), dp(13), dp(9))
+                    setOnClickListener {
+                        dismissInteractionDialog(snooze = false)
+                        sendUserReply(opt, interaction.id)
+                    }
+                }
+                optsCol.addView(optBtn, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) })
+            }
+            container.addView(optsCol, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) })
+        }
+
+        // Custom Freeform Reply Box
+        val dialogInput = EditText(this).apply {
+            hint = "或直接输入自定义回复发给 $srcLabel..."
+            setHintTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = cardBg("#0A0C12", "#333B52", 11)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP or Gravity.START
+        }
+        container.addView(dialogInput, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) })
+
+        // Primary Send Button
+        val btnDialogSend = styledButton("立即发送回复", primary = true) {
+            val txt = dialogInput.text.toString().trim()
+            if (txt.isEmpty()) {
+                Toast.makeText(this, "请先输入回复内容或点选上方选项", Toast.LENGTH_SHORT).show()
+            } else {
+                dismissInteractionDialog(snooze = false)
+                sendUserReply(txt, interaction.id)
+            }
+        }
+        container.addView(btnDialogSend, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) })
+
+        // Bottom Secondary Row: Snooze ("稍后") & Dismiss ("忽略")
+        val bottomRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnLater = styledButton("稍后回复", primary = false) {
+            dismissInteractionDialog(snooze = true)
+        }
+        val btnIgnore = styledButton("忽略此次提问", primary = false) {
+            dismissInteractionDialog(snooze = false)
+            LanClient.dismissInteraction(interaction.id)
+        }
+        bottomRow.addView(btnLater, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        bottomRow.addView(btnIgnore, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        container.addView(bottomRow)
+
+        val dlg = AlertDialog.Builder(this)
+            .setView(container)
+            .setCancelable(true)
+            .create()
+        dlg.setOnCancelListener {
+            snoozedDialogInteractionId = interaction.id
+            interactionDialog = null
+            activeDialogInteractionId = null
+        }
+        dlg.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        interactionDialog = dlg
+        dlg.show()
+    }
+
     private fun renderInteractionCard(interaction: PendingInteraction?) {
         if (interaction == null) {
             if (renderedInteractionId != null) {
                 renderedInteractionId = null
             }
+            snoozedDialogInteractionId = null
+            dismissInteractionDialog(snooze = false)
             interactionCard.background = cardBg("#13161E", "#232836", 16)
             tvInteractionTitle.text = "远程回复智能体（当前无待处理请求）"
             tvInteractionTitle.setTextColor(Color.WHITE)
-            tvInteractionBody.text = "当 Antigravity 或 Codex 提出问题、请求确认或需要你介入时，具体内容会自动显示在这里，你可以直接点选或输入文字回复。"
+            tvInteractionBody.text = "当 Antigravity 或 Codex 提出问题、请求确认或给出选项时，背屏会显示疑问表情，手机端会自动弹出回复窗口供你及时反馈。"
             tvInteractionBody.setTextColor(Color.parseColor("#8B93A7"))
             optionsScroll.visibility = View.GONE
+            btnOpenPopupDialog.visibility = View.GONE
             btnDismissInteraction.visibility = View.GONE
             updateReplyTargetButtons()
             return
@@ -208,7 +435,7 @@ class MainActivity : AppCompatActivity() {
         interactionCard.background = cardBg("#1A1710", "#FBBF24", 16)
         val srcLabel = if (interaction.source == "codex") "Codex" else "Antigravity"
         val timeSuffix = if (interaction.time.isNotBlank()) " · ${interaction.time}" else ""
-        tvInteractionTitle.text = "需要人工操作：$srcLabel$timeSuffix"
+        tvInteractionTitle.text = "疑问待回复：$srcLabel$timeSuffix"
         tvInteractionTitle.setTextColor(Color.parseColor("#FBBF24"))
         tvInteractionBody.text = buildString {
             if (interaction.title.isNotBlank()) {
@@ -218,6 +445,7 @@ class MainActivity : AppCompatActivity() {
             append(interaction.content)
         }
         tvInteractionBody.setTextColor(Color.parseColor("#F8FAFC"))
+        btnOpenPopupDialog.visibility = View.VISIBLE
         btnDismissInteraction.visibility = View.VISIBLE
 
         if (renderedInteractionId != interaction.id) {
@@ -247,6 +475,15 @@ class MainActivity : AppCompatActivity() {
                 optionsScroll.visibility = View.GONE
             }
         }
+
+        // Auto-pop the modal reply dialog immediately when a new question arrives in foreground!
+        if (isActivityResumed &&
+            interaction.id != activeDialogInteractionId &&
+            (forceOpenPopupPending || interaction.id != snoozedDialogInteractionId)
+        ) {
+            forceOpenPopupPending = false
+            showInteractionPopupDialog(interaction)
+        }
     }
 
     private fun updateReplyTargetButtons() {
@@ -267,6 +504,16 @@ class MainActivity : AppCompatActivity() {
         val clean = text.trim()
         if (clean.isEmpty()) {
             Toast.makeText(this, "请先输入要回复的内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Handle local offline preview test interactions gracefully
+        if (interactionId != null && interactionId.startsWith("local-")) {
+            LanClient.dismissInteraction(interactionId)
+            tvReplyFeedback.text = "✓ 本地模拟已回复：$clean"
+            tvReplyFeedback.setTextColor(Color.parseColor("#34D399"))
+            tvReplyFeedback.visibility = View.VISIBLE
+            Toast.makeText(this, "本地模拟已回复：$clean", Toast.LENGTH_SHORT).show()
+            etReplyInput.setText("")
             return
         }
         tvReplyFeedback.text = "正在发送回复到电脑..."
@@ -461,7 +708,7 @@ class MainActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
         })
         root.addView(TextView(this).apply {
-            text = "v1.5.1 · 多智能体并行 Logo · 仅熄背屏护屏 · 强振线性马达"
+            text = "v1.6.0 · 疑问表情 + 手机弹窗及时回复 · 多智能体超级岛"
             setTextColor(Color.parseColor("#8B93A7"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(4), 0, dp(16))
@@ -574,13 +821,22 @@ class MainActivity : AppCompatActivity() {
         val btnSendReply = styledButton("发送回复给智能体", primary = true) {
             sendUserReply(etReplyInput.text.toString())
         }
+        btnOpenPopupDialog = styledButton("弹出回复窗", primary = false) {
+            LanClient.getState().pendingInteraction?.let { pending ->
+                snoozedDialogInteractionId = null
+                showInteractionPopupDialog(pending)
+            }
+        }.apply { visibility = View.GONE }
         btnDismissInteraction = styledButton("忽略", primary = false) {
             LanClient.dismissInteraction()
         }.apply { visibility = View.GONE }
         replyActionRow.addView(btnSendReply, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        replyActionRow.addView(btnOpenPopupDialog, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = dp(6) })
         replyActionRow.addView(btnDismissInteraction, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { marginStart = dp(8) })
+        ).apply { marginStart = dp(6) })
         interactionCard.addView(replyActionRow)
 
         tvReplyFeedback = TextView(this).apply {
@@ -855,7 +1111,7 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
         testRow.addView(styledButton("Codex忙") { LanClient.setLocalPreviewMood(EyeMood.WORKING, listOf("codex")) }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(6), dp(9), dp(6), dp(9)) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
-        testRow.addView(styledButton("需操作") { LanClient.setLocalPreviewMood(EyeMood.NEEDS_ACTION, listOf("antigravity")) }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(6), dp(9), dp(6), dp(9)) },
+        testRow.addView(styledButton("疑问弹窗") { LanClient.setLocalPreviewMood(EyeMood.NEEDS_ACTION, listOf("antigravity")) }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(dp(4), dp(9), dp(4), dp(9)) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
         testRow.addView(styledButton("完成") { LanClient.setLocalPreviewMood(EyeMood.COMPLETED, listOf("antigravity")) }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(6), dp(9), dp(6), dp(9)) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

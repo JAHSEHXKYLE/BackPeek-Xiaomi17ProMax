@@ -238,7 +238,7 @@ class RearEyesServer:
         ]
         return {
             **self.build_state_message(),
-            "serverVersion": "1.5.3",
+            "serverVersion": "1.6.0",
             "lanIp": lan_ips[0],
             "lanIps": lan_ips,
             "httpPort": HTTP_PORT,
@@ -406,15 +406,24 @@ class RearEyesServer:
                     updated_at=now,
                     detail=detail,
                 )
-            # Clear pending interaction from the same source once it resumes working
-            if self.pending_interaction and self.pending_interaction.get("source") == source:
-                self.pending_interaction = None
-                changed = True
+            # Only clear a pending interaction when the SAME session resumes (or same source after a brief
+            # 2.5s grace window so an in-flight PostToolUse right around ask_question doesn't wipe it).
+            if self.pending_interaction:
+                p_src = self.pending_interaction.get("source")
+                p_sid = self.pending_interaction.get("sessionId")
+                p_ts = float(self.pending_interaction.get("timestamp") or 0.0)
+                same_session = (p_src == source and p_sid == session_id)
+                same_source_after_grace = (p_src == source and (now - p_ts) >= 2.5)
+                if (same_session and (now - p_ts) >= 1.2) or same_source_after_grace:
+                    self.pending_interaction = None
+                    changed = True
             if self.manual_override is None:
                 self._cancel_completed_timer()
                 self.completed_sources = []
-                if self.mood != "working":
-                    self.mood = "working"
+                # Keep questioning mood ('needs_action') prominent if a human prompt is still waiting!
+                target_mood = "needs_action" if self.pending_interaction else "working"
+                if self.mood != target_mood:
+                    self.mood = target_mood
                     changed = True
 
         elif event in ("completed", "done", "finish", "finished"):
@@ -436,7 +445,15 @@ class RearEyesServer:
                 }
                 changed = True
             if self.manual_override is None:
-                if self.active_sessions:
+                if self.pending_interaction:
+                    # Agent asked a question / offered options: switch rear eyes to questioning expression
+                    # and keep waiting until the user replies or dismisses!
+                    self._cancel_completed_timer()
+                    self.completed_sources = []
+                    if self.mood != "needs_action":
+                        self.mood = "needs_action"
+                        changed = True
+                elif self.active_sessions:
                     if self.mood != "working":
                         self.mood = "working"
                         changed = True
@@ -907,7 +924,7 @@ class RearEyesServer:
         self._codex_watcher.start()
         lan_ip = get_lan_ips()[0]
         print("=" * 60)
-        print("  小米 17 Pro Max 背屏小眼睛 — PC 局域网监控服务 v1.5.3 已启动")
+        print("  小米 17 Pro Max 背屏小眼睛 — PC 局域网监控服务 v1.6.0 已启动")
         print(f"  本机控制台 : http://127.0.0.1:{HTTP_PORT}")
         print(f"  局域网地址 : http://{lan_ip}:{HTTP_PORT}")
         print(f"  WebSocket  : ws://{lan_ip}:{HTTP_PORT}/ws")

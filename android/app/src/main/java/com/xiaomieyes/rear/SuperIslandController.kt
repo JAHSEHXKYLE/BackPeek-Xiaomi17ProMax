@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -33,6 +34,8 @@ import org.json.JSONObject
 object SuperIslandController {
     private const val CHANNEL_ID = "ai_super_island_status"
     private const val NOTIF_ID = 3026
+    private const val INTERACTION_CHANNEL_ID = "ai_agent_interaction_popup"
+    private const val INTERACTION_NOTIF_ID = 3027
 
     private const val FOCUS_PARAM = "miui.focus.param"
     private const val FOCUS_PICS = "miui.focus.pics"
@@ -49,8 +52,10 @@ object SuperIslandController {
     private var lastMood: EyeMood = EyeMood.IDLE
     private var lastSources: List<String> = emptyList()
     private var lastInteractionId: String? = null
+    private var lastPopupInteractionId: String? = null
     private var workingStartedAtMs: Long = 0L
     private var channelCreated = false
+    private var interactionChannelCreated = false
 
     data class CapabilityStatus(
         val postNotificationsGranted: Boolean,
@@ -117,12 +122,23 @@ object SuperIslandController {
     }
 
     fun syncState(context: Context, state: ConnectionState) {
+        val interaction = state.pendingInteraction
+        // Always manage the dedicated heads-up quick-reply banner regardless of Super Island toggle
+        if (interaction != null) {
+            if (interaction.id != lastPopupInteractionId) {
+                lastPopupInteractionId = interaction.id
+                postInteractionPopupNotification(context, interaction)
+            }
+        } else if (lastPopupInteractionId != null) {
+            lastPopupInteractionId = null
+            cancelInteractionPopup(context)
+        }
+
         if (!RearSettings.isSuperIslandEnabled(context)) {
             cancel(context)
             return
         }
-        val interaction = state.pendingInteraction
-        val effectiveMood = if (interaction != null && state.mood != EyeMood.WORKING) {
+        val effectiveMood = if (interaction != null) {
             EyeMood.NEEDS_ACTION
         } else {
             state.mood
@@ -166,6 +182,151 @@ object SuperIslandController {
         workingStartedAtMs = 0L
         try {
             context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun cancelInteractionPopup(context: Context) {
+        lastPopupInteractionId = null
+        try {
+            context.getSystemService(NotificationManager::class.java)?.cancel(INTERACTION_NOTIF_ID)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun ensureInteractionChannel(context: Context) {
+        if (interactionChannelCreated) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            val channel = NotificationChannel(
+                INTERACTION_CHANNEL_ID,
+                "智能体提问与快捷回复弹窗",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "当 Antigravity 或 Codex 提出问题或选项时弹出横幅，支持直接回复或一键点选"
+                enableVibration(false)
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(channel)
+        }
+        interactionChannelCreated = true
+    }
+
+    /**
+     * Posts a high-priority heads-up popup notification with inline RemoteInput reply &
+     * 1-tap quick option action so the user can reply even while using another app.
+     * Tapping the banner opens MainActivity directly into the modal Reply Popup Dialog.
+     */
+    private fun postInteractionPopupNotification(context: Context, interaction: PendingInteraction) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        ensureInteractionChannel(context)
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+
+        val srcLabel = if (interaction.source == "codex") "Codex" else "Antigravity"
+        val title = interaction.title.ifBlank { "$srcLabel 需要你的回复" }
+        val body = interaction.content.ifBlank { "点击打开弹窗回复智能体" }
+        val accentColor = Color.parseColor("#FBBF24")
+        val logoBmp = renderAgentLogoBitmap(context, listOf(interaction.source), accentColor)
+        val smallRes = if (interaction.source == "codex") R.drawable.ic_logo_codex else R.drawable.ic_logo_antigravity
+
+        val openDialogIntent = PendingIntent.getActivity(
+            context,
+            INTERACTION_NOTIF_ID,
+            Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra("open_reply_popup", true)
+                putExtra("focus_reply", true)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val remoteInput = RemoteInput.Builder(InteractionReplyReceiver.KEY_REPLY_TEXT)
+            .setLabel("输入回复给 $srcLabel...")
+            .build()
+        val inlineFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+        val inlinePending = PendingIntent.getBroadcast(
+            context,
+            INTERACTION_NOTIF_ID + 10,
+            Intent(context, InteractionReplyReceiver::class.java).apply {
+                action = InteractionReplyReceiver.ACTION_INLINE_REPLY
+                putExtra(InteractionReplyReceiver.EXTRA_SOURCE, interaction.source)
+                putExtra(InteractionReplyReceiver.EXTRA_INTERACTION_ID, interaction.id)
+            },
+            inlineFlags,
+        )
+        val inlineAction = Notification.Action.Builder(
+            Icon.createWithResource(context, smallRes),
+            "直接回复",
+            inlinePending,
+        ).addRemoteInput(remoteInput).build()
+
+        val dismissPending = PendingIntent.getBroadcast(
+            context,
+            INTERACTION_NOTIF_ID + 30,
+            Intent(context, InteractionReplyReceiver::class.java).apply {
+                action = InteractionReplyReceiver.ACTION_DISMISS_INTERACTION
+                putExtra(InteractionReplyReceiver.EXTRA_SOURCE, interaction.source)
+                putExtra(InteractionReplyReceiver.EXTRA_INTERACTION_ID, interaction.id)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val builder = Notification.Builder(context, INTERACTION_CHANNEL_ID)
+            .setSmallIcon(smallRes)
+            .setLargeIcon(logoBmp)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body).setBigContentTitle(title))
+            .setContentIntent(openDialogIntent)
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setColor(accentColor)
+            .setShowWhen(true)
+            .setWhen(System.currentTimeMillis())
+            .addAction(inlineAction)
+
+        // Add first quick option directly on the heads-up banner for instant 1-tap choice
+        val firstOpt = interaction.options.firstOrNull()?.trim()
+        if (!firstOpt.isNullOrEmpty()) {
+            val optPending = PendingIntent.getBroadcast(
+                context,
+                INTERACTION_NOTIF_ID + 20,
+                Intent(context, InteractionReplyReceiver::class.java).apply {
+                    action = InteractionReplyReceiver.ACTION_QUICK_OPTION
+                    putExtra(InteractionReplyReceiver.EXTRA_SOURCE, interaction.source)
+                    putExtra(InteractionReplyReceiver.EXTRA_INTERACTION_ID, interaction.id)
+                    putExtra(InteractionReplyReceiver.EXTRA_OPTION_TEXT, firstOpt)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val shortLabel = if (firstOpt.length > 10) firstOpt.take(9) + "…" else firstOpt
+            builder.addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(context, smallRes),
+                    shortLabel,
+                    optPending,
+                ).build()
+            )
+        }
+
+        builder.addAction(
+            Notification.Action.Builder(
+                Icon.createWithResource(context, R.drawable.ic_tile_eyes),
+                "忽略",
+                dismissPending,
+            ).build()
+        )
+
+        try {
+            nm.notify(INTERACTION_NOTIF_ID, builder.build())
         } catch (_: Exception) {
         }
     }
@@ -290,7 +451,10 @@ object SuperIslandController {
             NOTIF_ID,
             Intent(context, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                if (isNeedsAction) putExtra("focus_reply", true)
+                if (isNeedsAction) {
+                    putExtra("open_reply_popup", true)
+                    putExtra("focus_reply", true)
+                }
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

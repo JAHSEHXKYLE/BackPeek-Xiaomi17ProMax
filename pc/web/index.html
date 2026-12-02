@@ -619,7 +619,7 @@
       <div>
         <div class="brand-title">
           <span>小米 17 Pro Max 背屏小眼睛</span>
-          <span class="ver-tag" id="verTag">v1.5.3</span>
+          <span class="ver-tag" id="verTag">v1.6.0</span>
         </div>
         <div class="brand-sub">同 Wi-Fi 免 Root 实时联动 · Antigravity &amp; Codex 多智能体监控</div>
       </div>
@@ -680,7 +680,7 @@
               <button id="btnIdle" class="seg-btn" onclick="setOverride('idle')">常态白眼</button>
               <button id="btnWorking" class="seg-btn" onclick="setOverride('working')">工作中</button>
               <button id="btnCompleted" class="seg-btn" onclick="setOverride('completed')">任务完成</button>
-              <button id="btnAttention" class="seg-btn warn-btn" onclick="simulateInteraction()">需人工操作</button>
+              <button id="btnAttention" class="seg-btn warn-btn" onclick="simulateInteraction()">疑问 / 需回复</button>
             </div>
           </div>
 
@@ -1009,6 +1009,7 @@
         state.mood = snap.mood;
         state.moodChangedAt = performance.now();
         if (snap.mood === 'completed') anim.popEnergy = 1.0;
+        if (snap.mood === 'needs_action') anim.questionPop = 1.0;
         if (snap.mood === 'working') { anim.workStep = 0; anim.nextWorkStepAt = performance.now(); }
       }
       state.manualOverride = snap.manualOverride || null;
@@ -1315,7 +1316,7 @@
       blink: 0, blinkState: 'open', blinkProgress: 0, doubleBlinkQueued: false,
       nextBlinkAt: performance.now() + 2400,
       workMix: 0, happyMix: 0, attentionMix: 0, logoMix: 0,
-      workStep: 0, nextWorkStepAt: 0, popEnergy: 0,
+      workStep: 0, nextWorkStepAt: 0, popEnergy: 0, questionPop: 0,
     };
 
     function resizePreview() {
@@ -1391,6 +1392,28 @@
       ctx.restore();
     }
 
+    function drawQuestionMark(cx, cy, size, tiltDeg, alpha) {
+      if (alpha <= 0.01 || size <= 2) return;
+      const stroke = Math.max(2.5, size * 0.20);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((tiltDeg * Math.PI) / 180);
+      ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+      ctx.lineWidth = stroke;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-0.24 * size, -0.24 * size);
+      ctx.bezierCurveTo(-0.24 * size, -0.58 * size, 0.28 * size, -0.58 * size, 0.28 * size, -0.24 * size);
+      ctx.bezierCurveTo(0.28 * size, -0.02 * size, 0, -0.02 * size, 0, 0.16 * size);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+      ctx.beginPath();
+      ctx.arc(0, 0.43 * size, stroke * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     let lastFrame = performance.now();
     function tick(now) {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
@@ -1411,6 +1434,7 @@
       const wantLogo = c.showAppLogo !== false && state.displaySources.length > 0;
       anim.logoMix = lerp(anim.logoMix, wantLogo ? 1 : 0, smooth);
       anim.popEnergy *= Math.exp(-dt * 5.2);
+      anim.questionPop *= Math.exp(-dt * 5.2);
 
       if (mood === 'idle') {
         if (now >= anim.nextGazeAt) {
@@ -1490,7 +1514,8 @@
 
       ctx.save();
       ctx.translate(safeCenterX + (c.offsetX || 0) * safeW + burnX, safeCenterY + (c.offsetY || 0) * safeH + burnY);
-      ctx.rotate(((c.rotation || 0) * Math.PI) / 180);
+      const questionTiltDeg = (6.5 + Math.sin(t * 2.4) * 1.8) * anim.attentionMix;
+      ctx.rotate((((c.rotation || 0) + questionTiltDeg) * Math.PI) / 180);
 
       const baseUnit = Math.min(safeW, safeH) * 0.36 * (c.scale || 1.0);
       const eyeBaseW = baseUnit * 0.72;
@@ -1498,30 +1523,37 @@
       const gap = baseUnit * 1.18 * (c.eyeGap || 1.0);
       const alpha = clamp(0.35 + (c.brightness || 0.72) * 0.65, 0.25, 1.0);
 
-      const idleBreathY = Math.sin(t * 1.55) * baseUnit * 0.018 * (1 - anim.workMix) * (1 - anim.happyMix);
+      const idleBreathY = Math.sin(t * 1.55) * baseUnit * 0.018 * (1 - anim.workMix) * (1 - anim.happyMix) * (1 - anim.attentionMix);
       const workBobY = Math.abs(Math.sin(t * 7.8)) * (-baseUnit * 0.045) * anim.workMix;
       const workSquash = Math.sin(t * 7.8) * 0.045 * anim.workMix;
       const happyWave = Math.max(0, Math.sin(elapsedMood * 5.2)) * Math.exp(-elapsedMood * 0.28);
       const happyBounceY = (-baseUnit * 0.14 * happyWave - baseUnit * 0.08 * anim.popEnergy) * anim.happyMix;
       const happyScale = 1 + (0.11 * anim.popEnergy + 0.05 * happyWave) * anim.happyMix;
-      const attentionBob = Math.sin(t * 3.0) * baseUnit * 0.03 * anim.attentionMix;
+      const attentionBob = Math.sin(t * 3.0) * baseUnit * 0.032 * anim.attentionMix;
 
-      const leftBoost = (1 + clamp(-anim.gazeX, -0.3, 0.3) * 0.07) * lerp(1.0, 1.14, anim.attentionMix);
-      const rightBoost = (1 + clamp(anim.gazeX, -0.3, 0.3) * 0.07) * lerp(1.0, 0.84, anim.attentionMix);
+      const leftP = 1 + clamp(-anim.gazeX, -0.3, 0.3) * 0.07;
+      const rightP = 1 + clamp(anim.gazeX, -0.3, 0.3) * 0.07;
+      const leftScaleW = leftP * lerp(1.0, 1.08, anim.attentionMix);
+      const leftScaleH = leftP * lerp(1.0, 1.15, anim.attentionMix);
+      const rightScaleW = rightP * lerp(1.0, 1.03, anim.attentionMix);
+      const rightScaleH = rightP * lerp(1.0, 0.72, anim.attentionMix);
 
       const leftX = -gap * 0.5 + anim.gazeX * baseUnit * 0.24;
       const rightX = gap * 0.5 + anim.gazeX * baseUnit * 0.24;
       const commonY = anim.gazeY * baseUnit * 0.14 + idleBreathY + workBobY + happyBounceY + attentionBob;
+      const leftEyeY = commonY - baseUnit * 0.085 * anim.attentionMix;
+      const rightEyeY = commonY + baseUnit * 0.06 * anim.attentionMix;
 
       const curW = eyeBaseW * lerp(1.0, 1.10, anim.blink) * (1 + workSquash) * happyScale;
       const curH = eyeBaseH * lerp(1.0, 0.80, anim.workMix) * lerp(1.0, 0.06, anim.blink) * (1 - workSquash * 0.8) * happyScale;
       const radius = Math.min(curW, curH) * 0.48;
-      const slant = anim.workMix * 0.65;
+      const slantLeft = anim.workMix * 0.65;
+      const slantRight = -anim.workMix * 0.65 - anim.attentionMix * 0.32;
 
       const normalAlpha = alpha * (1 - anim.happyMix);
       if (normalAlpha > 0.01) {
-        drawRoundedEye(leftX, commonY, curW * leftBoost, curH * leftBoost, radius, slant, normalAlpha);
-        drawRoundedEye(rightX, commonY, curW * rightBoost, curH * rightBoost, radius, -slant, normalAlpha);
+        drawRoundedEye(leftX, leftEyeY, curW * leftScaleW, curH * leftScaleH, radius, slantLeft, normalAlpha);
+        drawRoundedEye(rightX, rightEyeY, curW * rightScaleW, curH * rightScaleH, radius, slantRight, normalAlpha);
       }
 
       const happyAlpha = alpha * anim.happyMix;
@@ -1553,6 +1585,13 @@
           ctx.fillStyle = `rgba(255,255,255,${alpha * anim.workMix * (0.35 + 0.65 * wave)})`;
           ctx.fill();
         }
+      }
+
+      if (anim.attentionMix > 0.02) {
+        const qBobY = Math.sin(t * 3.6) * baseUnit * 0.055 - baseUnit * 0.06 * anim.questionPop;
+        const qTilt = 9 + Math.sin(t * 2.8) * 6.5;
+        const qSize = baseUnit * 0.60 * (0.70 + 0.30 * anim.attentionMix + 0.16 * anim.questionPop);
+        drawQuestionMark(rightX + eyeBaseW * 0.88, commonY - eyeBaseH * 0.42 + qBobY, qSize, qTilt, alpha * anim.attentionMix);
       }
 
       ctx.restore();

@@ -20,10 +20,10 @@ from typing import List, Optional, Tuple
 # Heuristics to detect when an agent's final response is explicitly waiting for human action/reply
 _HUMAN_ACTION_PATTERNS = [
     r"[？?]\s*$",
-    r"请(?:确认|选择|提供|告诉我|回复|输入|授权|允许|先|把.*发给我|发给我)",
-    r"(?:是否|要不要|需要你|需要您|等你|等待你|等待用户|请你|请您)",
+    r"请(?:确认|选择|提供|告诉我|回复|输入|授权|允许|先|把.*发给我|发给我|决定|指示)",
+    r"(?:是否|要不要|需要你|需要您|等你|等待你|等待用户|请你|请您|你希望|您希望|选哪|哪种方案|哪个方案|回复数字)",
     r"(?:配对码|验证码|登录|扫码|审批|批准)",
-    r"(?i)\b(?:please confirm|would you like|do you want|should i|please provide|let me know|waiting for your|approve|proceed\?)\b",
+    r"(?i)\b(?:please confirm|would you like|do you want|should i|please provide|let me know|waiting for your|which option|choose one|approve|proceed\?)\b",
 ]
 
 
@@ -33,16 +33,40 @@ def detect_needs_human_action(text: str) -> bool:
     cleaned = text.strip()
     if not cleaned:
         return False
-    # Focus primarily on the tail (~350 chars) where questions/prompts usually live
-    tail = cleaned[-350:]
+    # Focus primarily on the tail (~420 chars) where questions/options usually live
+    tail = cleaned[-420:]
     for pat in _HUMAN_ACTION_PATTERNS:
         if re.search(pat, tail):
             return True
     return False
 
 
+def _extract_explicit_list_options(text: str) -> List[str]:
+    """Extract numbered/lettered options (e.g. '1. xxx', 'A) xxx') from the tail of a prompt."""
+    tail_lines = [ln.strip() for ln in (text or "").strip().splitlines()[-14:] if ln.strip()]
+    parsed: List[str] = []
+    opt_re = re.compile(r"^(?:[-*•]\s*)?(?:(\d{1,2})|([A-Da-d]))[\.、\)\]:：]\s*(.+)$")
+    for ln in tail_lines:
+        m = opt_re.match(ln)
+        if not m:
+            continue
+        label = (m.group(1) or m.group(2) or "").upper()
+        body = re.sub(r"[`*]+", "", m.group(3)).strip()
+        # Keep concise, clean choice labels (avoid grabbing long prose paragraphs)
+        if not body or len(body) > 48:
+            body = body[:44].rstrip() + "…" if body else ""
+        if body:
+            item = f"{label}. {body}" if label else body
+            if item not in parsed:
+                parsed.append(item)
+    return parsed[:5] if len(parsed) >= 2 else []
+
+
 def extract_quick_options(text: str) -> List[str]:
-    """Provide helpful default quick-reply chips matched to the prompt text."""
+    """Extract explicit options from the prompt if present, else provide contextual quick-reply chips."""
+    explicit = _extract_explicit_list_options(text)
+    if explicit:
+        return explicit
     t = (text or "").lower()
     if any(k in t for k in ("继续", "continue", "proceed", "开始", "执行")):
         return ["继续执行", "好的，开始吧", "先暂停"]

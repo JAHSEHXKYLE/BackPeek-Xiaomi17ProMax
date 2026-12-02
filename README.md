@@ -11,7 +11,7 @@
 - **常态待机（`idle`）**：纯黑 OLED（`#000000`）背景上**仅保留两只纯白色圆润大眼睛**，无任何多余文字与色块；具备自然随机眨眼、呼吸起伏、偶尔张望以及 OLED 防烧屏像素微移。
 - **工作中（`working`）**：眼睛平滑切换为专注扫视的忙碌神态，伴随极简纯白跃动思考点。
 - **任务完成（`completed`）**：双眼弯成 Q 弹的开心月牙笑眼（`^ ^`）并绽放纯白星芒（默认持续 7 秒后平滑回到常态）。
-- **需要人工操作（`needs_action`）**：好奇歪头等待神态，提醒用户查看手机回复卡片。
+- **需要人工操作（`needs_action`）**：好奇歪头 + 大小好奇眼 + 右上方纯白圆润悬浮问号 `?` 动画，第一时间提醒用户反馈。
 - **自动避让后置镜头**：自动读取系统 `display.cutout` 挖孔安全区，并支持 PC 控制台 1:1 实时拖动校准偏移、缩放、眼距、旋转方向与亮度。
 
 ### 2. 多智能体并行 Logo 显示（背屏 + 小米超级岛）
@@ -23,11 +23,13 @@
 - **主屏息屏后背屏独立常亮**：基于 Shizuku Shell UserService 向 `IPowerManager` 申请 `Display 1` 作用域的 `SCREEN_BRIGHT_WAKE_LOCK`，搭配前台服务 Wi-Fi/CPU 保活，实现主屏正常锁屏休眠而背屏持续动态同步。
 - **仅背屏遮挡保护**：监听小米 17 Pro Max 背面专属接近传感器（`tcs3760_sec_back Proximity Back Sensor`），扣放桌面或放入口袋遮挡背面 1.2 秒后，立即暂停背屏渲染切纯黑、仅将背屏窗口亮度设为 `BRIGHTNESS_OVERRIDE_OFF` 并释放 `Display 1` 唤醒锁，**绝不影响正面主屏幕正常使用**；移开遮挡瞬间自动亮起恢复。
 
-### 4. 智能体人工介入捕获 & 手机端远程回复
+### 4. 智能体人工介入捕获 & 手机端自动弹窗及时回复
 - **自动检测需人工操作场景**：
-  - **Antigravity**：通过 `PreToolUse`（匹配 `ask_question`）钩子捕获交互提问与选项，并在 `Stop` 时解析末条 `PLANNER_RESPONSE` 识别确认类询问。
+  - **Antigravity**：通过 `PreToolUse`（匹配 `ask_question`）钩子捕获交互提问与选项，并在 `Stop` 时解析末条 `PLANNER_RESPONSE` 识别确认类询问与编号/字母选项。
   - **Codex**：实时解析 `request_user_input` / `ask_user` 工具调用与 `task_complete` 末条消息。
-- **手机端一键回复**：App 顶部琥珀色高亮卡片展示完整提问内容与快捷选项胶囊，支持一键点选或自定义文本回复、切换目标智能体（`Antigravity` / `Codex`）。
+- **手机端自动弹窗 + 后台横幅直回**：
+  - App 在前台时自动弹出暗夜琥珀描边**模态回复弹窗**，展示提问智能体 Logo、完整问题内容、自动提取的一键选项按钮与自定义回复输入框；
+  - App 在后台时弹出高优先级顶部浮动通知横幅，支持 **Android `RemoteInput` 直接回复**与首个选项一键点选，点击横幅直达完整回复弹窗。
 - **PC 端自动投递**：`pc/reply_bridge.py` 经 Win32 API 自动聚焦对应的 Antigravity / Codex 窗口并写入剪贴板粘贴发送（若未找到目标窗口，则安全回退至电脑剪贴板并在手机端返回明确回执）。
 
 ### 5. X 轴线性马达硬件振感提示
@@ -46,10 +48,10 @@
 
 ```mermaid
 flowchart LR
-    AGY["Antigravity 全局钩子<br/>hooks.json -> antigravity_hook.py"] -->|HTTP 127.0.0.1:18765| SRV["PC 监控服务端<br/>pc/server.py (v1.5.3)"]
+    AGY["Antigravity 全局钩子<br/>hooks.json -> antigravity_hook.py"] -->|HTTP 127.0.0.1:18765| SRV["PC 监控服务端<br/>pc/server.py (v1.6.0)"]
     CDX["OpenAI Codex 会话日志<br/>~/.codex/sessions/**/*.jsonl"] -->|codex_watcher.py<br/>时间戳防旧日志重放| SRV
     WEB["PC 1:1 控制台<br/>http://127.0.0.1:18765"] <-->|HTTP + WS| SRV
-    SRV <-->|"同 Wi-Fi LAN<br/>UDP 18766 自动发现<br/>WS 18765 实时同步"| APP["Xiaomi 17 Pro Max<br/>Android 客户端 (v1.5.1)"]
+    SRV <-->|"同 Wi-Fi LAN<br/>UDP 18766 自动发现<br/>WS 18765 实时同步"| APP["Xiaomi 17 Pro Max<br/>Android 客户端 (v1.6.0)"]
     APP -->|手机回复| BRG["reply_bridge.py<br/>Win32 窗口聚焦 & 粘贴发送"]
     BRG --> AGY
     BRG --> CDX
@@ -64,9 +66,9 @@ Xiaomi17promax/
 ├── start_pc_monitor.bat            # Windows 一键启动脚本（自动清理 18765 端口旧进程并打开控制台）
 ├── build_apk.bat                   # Windows 一键编译 Android Debug APK 并导出至 dist/
 ├── dist/
-│   └── XiaomiRearEyes.apk          # 预编译好的 Android 客户端安装包（v1.5.1）
+│   └── XiaomiRearEyes.apk          # 预编译好的 Android 客户端安装包（v1.6.0）
 ├── pc/
-│   ├── server.py                   # aiohttp HTTP/WebSocket 服务端 + UDP 局域网广播发现（v1.5.3）
+│   ├── server.py                   # aiohttp HTTP/WebSocket 服务端 + UDP 局域网广播发现（v1.6.0）
 │   ├── antigravity_hook.py         # Antigravity 生命周期与 ask_question 极速钩子上报器
 │   ├── install_hooks.py            # 自动注册/卸载 ~/.gemini/config/hooks.json
 │   ├── codex_watcher.py            # Codex JSONL 实时监听（全量偏移索引 + 90s 时间戳防历史重放）
@@ -78,7 +80,7 @@ Xiaomi17promax/
 │       └── eyes.html               # 浏览器全屏纯黑 OLED 眼睛预览页
 └── android/
     └── app/
-        ├── build.gradle.kts        # Android 构建配置（minSdk 29, targetSdk 35, v1.5.1）
+        ├── build.gradle.kts        # Android 构建配置（minSdk 29, targetSdk 35, v1.6.0）
         └── src/main/
             ├── AndroidManifest.xml
             ├── aidl/com/xiaomieyes/rear/IRearShellService.aidl
@@ -93,6 +95,7 @@ Xiaomi17promax/
                 ├── BackProximityGuard.kt    # 背面接近传感器遮挡保护（1.2s 防抖，仅熄背屏）
                 ├── SuperIslandController.kt # 小米超级岛 & Android 16 实时更新多 Logo 控制器
                 ├── HapticFeedbackHelper.kt  # X 轴线性马达硬件振感引擎
+                ├── InteractionReplyReceiver.kt # 后台高优先级横幅通知内联直回与选项点击广播接收器
                 ├── LanClient.kt             # UDP 自动发现 + WebSocket 断线重连 + 远程回复客户端
                 ├── RearEyesTileService.kt   # 下拉控制中心快捷磁贴
                 ├── EyeModels.kt             # 状态与配置数据模型
@@ -174,7 +177,7 @@ gradle assembleDebug --no-daemon
 ## 常见问题
 
 - **Windows 防火墙拦截导致手机搜不到电脑**：首次启动服务端时请在防火墙弹窗勾选允许 **「专用网络」**，或放行入站 TCP `18765` 与 UDP `18766`。
-- **手机端没有看到实时同步的多 Logo 或旧行为未更新**：请确认 PC 端已重新运行 `start_pc_monitor.bat`（控制台左上角版本号显示 **`v1.5.3`**），且手机已覆盖安装最新 `dist/XiaomiRearEyes.apk`（**`v1.5.1`**）。
+- **手机端没有看到实时同步的多 Logo 或旧行为未更新**：请确认 PC 端已重新运行 `start_pc_monitor.bat`（控制台左上角版本号显示 **`v1.6.0`**），且手机已覆盖安装最新 `dist/XiaomiRearEyes.apk`（**`v1.6.0`**）。
 - **关于小米超级岛白名单**：本项目严格使用 Android 16 官方实时更新 API 与小米公开焦点协议字段，不采用任何破坏系统进程网络或绕过权限校验的 Hack；若系统未对侧载包放行小米焦点白名单，会自动平滑走 Android 16 原生实时更新胶囊并同样展示多智能体 Logo。
 - **Codex 会话误报防护**：`codex_watcher.py` 启动时会索引 `~/.codex/sessions` 下全部历史 `.jsonl` 偏移量，并校验每条 JSONL 的 ISO-8601 UTC 时间戳（自动忽略超过 90 秒的历史事件），即使 Codex 批量刷新几个月前的旧会话配置也不会误判为工作中。
 
@@ -182,6 +185,7 @@ gradle assembleDebug --no-daemon
 
 ## 版本演进记录
 
+- **v1.6.0**：新增背屏小眼睛极简纯白「疑问表情」（歪头 + 大小好奇眼 + 右上方纯白悬浮问号 `?`，同步适配 PC 1:1 预览与 `/eyes`）；手机端 App 新增智能体提问时**自动弹出暗夜模态回复弹窗**（展示选项列表 + 自由输入框），后台同步支持高优先级横幅通知 `RemoteInput` 直接回复与一键选项；PC 端修复带问题结束发言被覆盖成笑眼的缺陷并新增编号/字母选项自动提取。
 - **v1.5.3（PC 服务端 & 控制台）**：彻底重构 PC 端 1:1 控制台布局（左侧吸顶 Deco 预览 + 6 宫格矢量 Logo 来源测试胶囊 + 右侧双 Tab 校准工作台）；修复测试 Logo 来源切换与浏览器缓存问题；修复 Codex 刷新历史会话元数据导致的误报；`start_pc_monitor.bat` 支持自动结束旧端口进程热重启。
 - **v1.5.1（Android 客户端）**：修复背面遮挡保护误熄正面主屏问题（移除 `KEYCODE_SLEEP`，严格仅熄背屏 `Display 1`）；重写 X 轴线性马达振动通道（`VibratorManager` + `USAGE_ALARM` + 强振波形）修复试振无感问题；升级背屏与小米超级岛多智能体并行 Logo 显示（含 `setSmallIcon` 动态多 Logo 合成与边界防裁切）。
 - **v1.5.0**：新增人工操作自动捕获与手机端远程回复智能体（Antigravity + Codex + Win32 桌面投递）、小米超级岛忙碌智能体 Logo、任务完成线性马达振动提醒。

@@ -73,6 +73,7 @@ class RearEyesView @JvmOverloads constructor(
     private var workStep = 0
     private var nextWorkStepMs = 0L
     private var popEnergy = 0f
+    private var questionPop = 0f
 
     private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -119,8 +120,9 @@ class RearEyesView @JvmOverloads constructor(
                 nextWorkStepMs = now
             }
             EyeMood.NEEDS_ACTION -> {
-                targetGazeX = 0.22f
-                targetGazeY = -0.18f
+                questionPop = 1.0f
+                targetGazeX = 0.24f
+                targetGazeY = -0.22f
                 blinkPhase = 0
                 blink = 0f
             }
@@ -205,7 +207,8 @@ class RearEyesView @JvmOverloads constructor(
         val burnY = if (config.burnInShift) cos(t * 0.032f) * 2.5f else 0f
 
         canvas.translate(cx + burnX, cy + burnY)
-        canvas.rotate(config.rotation.toFloat())
+        val questionTiltDeg = (6.5f + sin(t * 2.4f) * 1.8f) * attentionMix
+        canvas.rotate(config.rotation.toFloat() + questionTiltDeg)
 
         val baseUnit = min(safeW, safeH) * 0.36f * config.scale
         val eyeBaseW = baseUnit * 0.72f
@@ -215,7 +218,7 @@ class RearEyesView @JvmOverloads constructor(
         // Keep eyes crisp white; allow gentle dim only if user dials brightness low
         val alphaFloat = (0.35f + config.brightness * 0.65f).coerceIn(0.25f, 1.0f)
 
-        val idleBreathY = sin(t * 1.55f) * baseUnit * 0.018f * (1f - workMix) * (1f - happyMix)
+        val idleBreathY = sin(t * 1.55f) * baseUnit * 0.018f * (1f - workMix) * (1f - happyMix) * (1f - attentionMix)
         val workBobY = abs(sin(t * 7.8f)) * (-baseUnit * 0.045f) * workMix
         val workSquash = sin(t * 7.8f) * 0.045f * workMix
 
@@ -229,24 +232,31 @@ class RearEyesView @JvmOverloads constructor(
         val blinkScaleY = lerp(1.0f, 0.06f, blink)
         val blinkScaleX = lerp(1.0f, 1.10f, blink)
 
-        val leftBoost = (1f + (-gazeX).coerceIn(-0.3f, 0.3f) * 0.07f) * lerp(1f, 1.14f, attentionMix)
-        val rightBoost = (1f + gazeX.coerceIn(-0.3f, 0.3f) * 0.07f) * lerp(1f, 0.84f, attentionMix)
+        val leftParallax = 1f + (-gazeX).coerceIn(-0.3f, 0.3f) * 0.07f
+        val rightParallax = 1f + gazeX.coerceIn(-0.3f, 0.3f) * 0.07f
+        val leftScaleW = leftParallax * lerp(1f, 1.08f, attentionMix)
+        val leftScaleH = leftParallax * lerp(1f, 1.15f, attentionMix)
+        val rightScaleW = rightParallax * lerp(1f, 1.03f, attentionMix)
+        val rightScaleH = rightParallax * lerp(1f, 0.72f, attentionMix)
 
         val leftX = -gap * 0.5f + gazePxX
         val rightX = gap * 0.5f + gazePxX
-        val attentionBob = sin(t * 3.0f) * baseUnit * 0.03f * attentionMix
+        val attentionBob = sin(t * 3.0f) * baseUnit * 0.032f * attentionMix
         val commonY = gazePxY + idleBreathY + workBobY + happyBounceY + attentionBob
+        val leftEyeY = commonY - baseUnit * 0.085f * attentionMix
+        val rightEyeY = commonY + baseUnit * 0.06f * attentionMix
 
         val curW = eyeBaseW * blinkScaleX * (1f + workSquash) * happyScale
         val curH = eyeBaseH * lerp(1.0f, 0.80f, workMix) * blinkScaleY * (1f - workSquash * 0.8f) * happyScale
         val radius = min(curW, curH) * 0.48f
-        val slant = workMix * 0.65f
+        val slantLeft = workMix * 0.65f
+        val slantRight = -workMix * 0.65f - attentionMix * 0.32f
 
-        // 1) Calm / Busy rounded white eyes
+        // 1) Calm / Busy / Questioning rounded white eyes
         val normalAlpha = alphaFloat * (1f - happyMix)
         if (normalAlpha > 0.01f) {
-            drawRoundedEye(canvas, leftX, commonY, curW * leftBoost, curH * leftBoost, radius, slant, normalAlpha)
-            drawRoundedEye(canvas, rightX, commonY, curW * rightBoost, curH * rightBoost, radius, -slant, normalAlpha)
+            drawRoundedEye(canvas, leftX, leftEyeY, curW * leftScaleW, curH * leftScaleH, radius, slantLeft, normalAlpha)
+            drawRoundedEye(canvas, rightX, rightEyeY, curW * rightScaleW, curH * rightScaleH, radius, slantRight, normalAlpha)
         }
 
         // 2) Completed happy crescent eyes (^ ^) + minimal white sparkles
@@ -278,6 +288,16 @@ class RearEyesView @JvmOverloads constructor(
                 canvas.drawCircle(dotBaseX + i * spacing, dotBaseY + dy, dotR * (0.85f + 0.25f * wave), eyePaint)
             }
             eyePaint.alpha = 255
+        }
+
+        // 4) Questioning minimal pure-white floating '?' (ONLY visible in NEEDS_ACTION state!)
+        if (attentionMix > 0.02f) {
+            val qBobY = sin(t * 3.6f) * baseUnit * 0.055f - baseUnit * 0.06f * questionPop
+            val qTilt = 9f + sin(t * 2.8f) * 6.5f
+            val qSize = baseUnit * 0.60f * (0.70f + 0.30f * attentionMix + 0.16f * questionPop)
+            val qx = rightX + eyeBaseW * 0.88f
+            val qy = commonY - eyeBaseH * 0.42f + qBobY
+            drawQuestionMark(canvas, qx, qy, qSize, qTilt, alphaFloat * attentionMix)
         }
 
         canvas.restore()
@@ -370,6 +390,7 @@ class RearEyesView @JvmOverloads constructor(
         val wantLogo = config.showAppLogo && activeSources.isNotEmpty()
         logoMix = lerp(logoMix, if (wantLogo) 1f else 0f, smooth)
         popEnergy *= exp(-dt * 5.2f)
+        questionPop *= exp(-dt * 5.2f)
 
         when (mood) {
             EyeMood.IDLE -> {
@@ -547,6 +568,44 @@ class RearEyesView @JvmOverloads constructor(
         }
         tempPath.close()
         canvas.drawPath(tempPath, eyePaint)
+    }
+
+    private fun drawQuestionMark(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        tiltDeg: Float,
+        alpha: Float,
+    ) {
+        if (alpha <= 0.01f || size <= 2f) return
+        val alphaInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        val stroke = (size * 0.20f).coerceAtLeast(2.5f)
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(tiltDeg)
+
+        arcPaint.strokeWidth = stroke
+        arcPaint.alpha = alphaInt
+        tempPath.reset()
+        tempPath.moveTo(-0.24f * size, -0.24f * size)
+        tempPath.cubicTo(
+            -0.24f * size, -0.58f * size,
+            0.28f * size, -0.58f * size,
+            0.28f * size, -0.24f * size,
+        )
+        tempPath.cubicTo(
+            0.28f * size, -0.02f * size,
+            0.0f, -0.02f * size,
+            0.0f, 0.16f * size,
+        )
+        canvas.drawPath(tempPath, arcPaint)
+
+        eyePaint.alpha = alphaInt
+        canvas.drawCircle(0f, 0.43f * size, stroke * 0.62f, eyePaint)
+        eyePaint.alpha = 255
+        canvas.restore()
     }
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t

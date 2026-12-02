@@ -77,6 +77,7 @@
 
         // Completed pop bounce
         popEnergy: 0,
+        questionPop: 0,
       };
 
       function resize() {
@@ -101,8 +102,9 @@
             anim.workStep = 0;
             anim.nextWorkStepAt = performance.now();
           } else if (mood === 'needs_action') {
-            anim.targetGazeX = 0.22;
-            anim.targetGazeY = -0.18;
+            anim.questionPop = 1.0;
+            anim.targetGazeX = 0.24;
+            anim.targetGazeY = -0.22;
             anim.blinkState = 'open';
             anim.blink = 0;
           } else {
@@ -233,6 +235,28 @@
         ctx.restore();
       }
 
+      function drawQuestionMark(cx, cy, size, tiltDeg, alpha) {
+        if (alpha <= 0.01 || size <= 2) return;
+        const stroke = Math.max(2.5, size * 0.20);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate((tiltDeg * Math.PI) / 180);
+        ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+        ctx.lineWidth = stroke;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-0.24 * size, -0.24 * size);
+        ctx.bezierCurveTo(-0.24 * size, -0.58 * size, 0.28 * size, -0.58 * size, 0.28 * size, -0.24 * size);
+        ctx.bezierCurveTo(0.28 * size, -0.02 * size, 0, -0.02 * size, 0, 0.16 * size);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+        ctx.beginPath();
+        ctx.arc(0, 0.43 * size, stroke * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       function drawAppLogos(safeW, safeH, t, alpha) {
         const wantLogo = config.showAppLogo !== false && displaySources.length > 0;
         if (anim.logoMix <= 0.01 && !wantLogo) return;
@@ -295,6 +319,7 @@
         const wantLogo = config.showAppLogo !== false && displaySources.length > 0;
         anim.logoMix = lerp(anim.logoMix, wantLogo ? 1 : 0, smooth);
         anim.popEnergy *= Math.exp(-dt * 5.2);
+        anim.questionPop *= Math.exp(-dt * 5.2);
 
         // Idle / Working gaze & blinking behavior
         if (mood === 'idle') {
@@ -396,7 +421,8 @@
         const burnY = config.burnInShift ? Math.cos(t * 0.032) * 2.5 : 0;
 
         ctx.translate(cx + burnX, cy + burnY);
-        ctx.rotate(((config.rotation || 0) * Math.PI) / 180);
+        const questionTiltDeg = (6.5 + Math.sin(t * 2.4) * 1.8) * anim.attentionMix;
+        ctx.rotate((((config.rotation || 0) + questionTiltDeg) * Math.PI) / 180);
 
         const baseUnit = Math.min(w, h) * 0.34 * (config.scale || 1.0);
         const eyeBaseW = baseUnit * 0.72;
@@ -405,7 +431,7 @@
         const alpha = clamp(0.35 + (config.brightness || 0.72) * 0.65, 0.25, 1.0);
 
         // Organic idle breath + busy bob + completed happy bounce
-        const idleBreathY = Math.sin(t * 1.55) * baseUnit * 0.018 * (1 - anim.workMix) * (1 - anim.happyMix);
+        const idleBreathY = Math.sin(t * 1.55) * baseUnit * 0.018 * (1 - anim.workMix) * (1 - anim.happyMix) * (1 - anim.attentionMix);
         const workBobY = Math.abs(Math.sin(t * 7.8)) * (-baseUnit * 0.045) * anim.workMix;
         const workSquash = Math.sin(t * 7.8) * 0.045 * anim.workMix;
 
@@ -421,25 +447,32 @@
         const blinkScaleX = lerp(1.0, 1.10, anim.blink);
 
         // Left & Right eye subtle 3D parallax + curious asymmetry on needs_action
-        const leftBoost = (1 + clamp(-anim.gazeX, -0.3, 0.3) * 0.07) * lerp(1.0, 1.14, anim.attentionMix);
-        const rightBoost = (1 + clamp(anim.gazeX, -0.3, 0.3) * 0.07) * lerp(1.0, 0.84, anim.attentionMix);
-        const attentionBob = Math.sin(t * 3.0) * baseUnit * 0.03 * anim.attentionMix;
+        const leftP = 1 + clamp(-anim.gazeX, -0.3, 0.3) * 0.07;
+        const rightP = 1 + clamp(anim.gazeX, -0.3, 0.3) * 0.07;
+        const leftScaleW = leftP * lerp(1.0, 1.08, anim.attentionMix);
+        const leftScaleH = leftP * lerp(1.0, 1.15, anim.attentionMix);
+        const rightScaleW = rightP * lerp(1.0, 1.03, anim.attentionMix);
+        const rightScaleH = rightP * lerp(1.0, 0.72, anim.attentionMix);
+        const attentionBob = Math.sin(t * 3.0) * baseUnit * 0.032 * anim.attentionMix;
 
         const leftX = -gap * 0.5 + gazePxX;
         const rightX = gap * 0.5 + gazePxX;
         const commonY = gazePxY + idleBreathY + workBobY + happyBounceY + attentionBob;
+        const leftEyeY = commonY - baseUnit * 0.085 * anim.attentionMix;
+        const rightEyeY = commonY + baseUnit * 0.06 * anim.attentionMix;
 
         // Eye shape dimensions
         const curW = eyeBaseW * blinkScaleX * (1 + workSquash) * happyScale;
         const curH = eyeBaseH * lerp(1.0, 0.80, anim.workMix) * blinkScaleY * (1 - workSquash * 0.8) * happyScale;
         const radius = Math.min(curW, curH) * 0.48;
-        const slant = anim.workMix * 0.65;
+        const slantLeft = anim.workMix * 0.65;
+        const slantRight = -anim.workMix * 0.65 - anim.attentionMix * 0.32;
 
-        // Render normal / busy eyes vs happy crescent eyes with smooth crossfade
+        // Render normal / busy / questioning eyes vs happy crescent eyes with smooth crossfade
         const normalAlpha = alpha * (1 - anim.happyMix);
         if (normalAlpha > 0.01) {
-          drawRoundedEye(leftX, commonY, curW * leftBoost, curH * leftBoost, radius, slant, normalAlpha);
-          drawRoundedEye(rightX, commonY, curW * rightBoost, curH * rightBoost, radius, -slant, normalAlpha);
+          drawRoundedEye(leftX, leftEyeY, curW * leftScaleW, curH * leftScaleH, radius, slantLeft, normalAlpha);
+          drawRoundedEye(rightX, rightEyeY, curW * rightScaleW, curH * rightScaleH, radius, slantRight, normalAlpha);
         }
 
         const happyAlpha = alpha * anim.happyMix;
@@ -480,6 +513,13 @@
             ctx.fillStyle = `rgba(255,255,255,${dAlpha})`;
             ctx.fill();
           }
+        }
+
+        if (anim.attentionMix > 0.02) {
+          const qBobY = Math.sin(t * 3.6) * baseUnit * 0.055 - baseUnit * 0.06 * anim.questionPop;
+          const qTilt = 9 + Math.sin(t * 2.8) * 6.5;
+          const qSize = baseUnit * 0.60 * (0.70 + 0.30 * anim.attentionMix + 0.16 * anim.questionPop);
+          drawQuestionMark(rightX + eyeBaseW * 0.88, commonY - eyeBaseH * 0.42 + qBobY, qSize, qTilt, alpha * anim.attentionMix);
         }
 
         ctx.restore();
