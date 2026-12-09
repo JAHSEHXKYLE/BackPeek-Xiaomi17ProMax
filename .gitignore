@@ -4,6 +4,9 @@ __pycache__/
 *.egg-info/
 .venv/
 
+# User-specific PC calibration config (auto-generated at runtime)
+pc/config.json
+
 # Android / Gradle build intermediates & local machine paths
 android/.gradle/
 android/.kotlin/
@@ -12,5 +15,7 @@ android/app/build/
 android/.idea/
 android/local.properties
 *.iml
+*.jks
+*.keystore
 .DS_Store
 Thumbs.db

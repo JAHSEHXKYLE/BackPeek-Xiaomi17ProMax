@@ -22,12 +22,6 @@ def build_hook_entry() -> dict:
     return {
         "enabled": True,
         "PreInvocation": [handler],
-        "PreToolUse": [
-            {
-                "matcher": "ask_question",
-                "hooks": [handler],
-            }
-        ],
         "PostToolUse": [
             {
                 "matcher": "*",

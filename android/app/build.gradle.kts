@@ -11,8 +11,8 @@ android {
         applicationId = "com.xiaomieyes.rear"
         minSdk = 29
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.6.0"
+        versionCode = 10
+        versionName = "1.7.1"
     }
 
     buildTypes {

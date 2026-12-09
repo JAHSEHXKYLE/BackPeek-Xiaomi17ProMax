@@ -21,12 +21,14 @@ class InteractionReplyReceiver : BroadcastReceiver() {
         const val EXTRA_SOURCE = "extra_source"
         const val EXTRA_INTERACTION_ID = "extra_interaction_id"
         const val EXTRA_OPTION_TEXT = "extra_option_text"
+        const val EXTRA_OPTION_INDEX = "extra_option_index"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         LanClient.ensureStarted(context)
         val source = intent.getStringExtra(EXTRA_SOURCE).orEmpty().ifBlank { "antigravity" }
         val interactionId = intent.getStringExtra(EXTRA_INTERACTION_ID)
+        val srcLabel = if (source == "codex") "Codex" else "Antigravity"
 
         when (intent.action) {
             ACTION_INLINE_REPLY -> {
@@ -40,20 +42,22 @@ class InteractionReplyReceiver : BroadcastReceiver() {
                         autoSubmit = true,
                     )
                     SuperIslandController.cancelInteractionPopup(context)
-                    Toast.makeText(context, "已发送回复给 ${if (source == "codex") "Codex" else "Antigravity"}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "正在投递回复给 $srcLabel…", Toast.LENGTH_SHORT).show()
                 }
             }
             ACTION_QUICK_OPTION -> {
                 val opt = intent.getStringExtra(EXTRA_OPTION_TEXT)?.trim().orEmpty()
+                val optIdx = intent.getIntExtra(EXTRA_OPTION_INDEX, -1).takeIf { it >= 0 }
                 if (opt.isNotEmpty()) {
                     LanClient.sendReply(
                         source = source,
                         text = opt,
                         interactionId = interactionId,
                         autoSubmit = true,
+                        optionIndex = optIdx,
                     )
                     SuperIslandController.cancelInteractionPopup(context)
-                    Toast.makeText(context, "已选择：$opt", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "正在提交选项：$opt", Toast.LENGTH_SHORT).show()
                 }
             }
             ACTION_DISMISS_INTERACTION -> {

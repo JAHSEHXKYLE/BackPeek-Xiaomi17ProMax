@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>小米 17 Pro Max 背屏小眼睛 · PC 控制台</title>
+  <title>背屏盯盯 BackPeek · 小米 17 Pro Max 控制台</title>
   <style>
     :root {
       --bg: #07080c;
@@ -473,6 +473,40 @@
       line-height: 1.5;
       margin: 8px 0 10px;
       white-space: pre-wrap;
+      max-height: 240px;
+      overflow-y: auto;
+      padding: 8px 10px;
+      background: rgba(10, 12, 18, 0.55);
+      border-radius: 10px;
+      border: 1px solid rgba(251, 191, 36, 0.18);
+    }
+    .interaction-item {
+      padding-top: 10px;
+      margin-top: 10px;
+      border-top: 1px dashed rgba(251, 191, 36, 0.28);
+    }
+    .interaction-item:first-child {
+      padding-top: 0;
+      margin-top: 0;
+      border-top: none;
+    }
+    .interaction-item-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #fde68a;
+      font-weight: 600;
+    }
+    .interaction-retry {
+      font-size: 11.5px;
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 8px;
+      padding: 6px 8px;
+      margin-top: 6px;
     }
     .interaction-opts {
       display: flex;
@@ -618,10 +652,10 @@
       </div>
       <div>
         <div class="brand-title">
-          <span>小米 17 Pro Max 背屏小眼睛</span>
-          <span class="ver-tag" id="verTag">v1.6.0</span>
+          <span>背屏盯盯 · BackPeek</span>
+          <span class="ver-tag" id="verTag">v1.7.1</span>
         </div>
-        <div class="brand-sub">同 Wi-Fi 免 Root 实时联动 · Antigravity &amp; Codex 多智能体监控</div>
+        <div class="brand-sub">小米 17 Pro Max 同 Wi-Fi 免 Root 实时联动 · Antigravity &amp; Codex 多智能体监控</div>
       </div>
     </div>
     <div class="topbar-status">
@@ -634,6 +668,10 @@
   <div class="stale-banner" id="staleBanner">
     <span>检测到后台运行的仍是旧版 PC 服务端（缺少多 Logo 与交互接口），请重新运行 <b>start_pc_monitor.bat</b> 自动替换旧进程。</span>
     <button class="btn ghost" onclick="location.reload()">刷新检测</button>
+  </div>
+  <div class="stale-banner" id="headlessBanner">
+    <span>当前 PC 监控运行在非交互后台会话中，手机端远程回复无法自动点击或提交桌面窗口。请直接双击项目根目录的 <b>start_pc_monitor.bat</b> 切换至桌面会话。</span>
+    <button class="btn ghost" onclick="location.reload()">重新检测</button>
   </div>
 
   <main class="workspace">
@@ -719,14 +757,13 @@
 
     <!-- Right Workbench Column -->
     <section class="tools-col">
-      <!-- Pending Human Interaction Card (shown dynamically when active) -->
+      <!-- Pending Human Interaction Queue Card (shown dynamically when active) -->
       <div class="interaction-card" id="interactionCard">
-        <div class="card-head" style="margin-bottom:4px;">
+        <div class="card-head" style="margin-bottom:6px;">
           <div class="card-title" style="color:var(--warn);" id="interactionTitle">需要人工操作</div>
-          <button class="btn ghost" onclick="dismissInteraction()">忽略</button>
+          <button class="btn ghost" onclick="dismissAllInteractions()">全部忽略</button>
         </div>
-        <div class="interaction-body" id="interactionBody"></div>
-        <div class="interaction-opts" id="interactionOpts"></div>
+        <div id="interactionList"></div>
       </div>
 
       <!-- Tabbed Calibration Card -->
@@ -1001,6 +1038,8 @@
       // Detect stale old backend missing v1.5+ fields
       const isStaleBackend = !snap.serverVersion || !('displaySources' in snap);
       document.getElementById('staleBanner').classList.toggle('show', isStaleBackend);
+      const isHeadless = !isStaleBackend && snap.interactiveDesktop === false;
+      document.getElementById('headlessBanner').classList.toggle('show', isHeadless);
       if (snap.serverVersion) {
         document.getElementById('verTag').textContent = `v${snap.serverVersion}`;
       }
@@ -1032,17 +1071,38 @@
         syncSlidersFromConfig();
       }
 
-      // Pending human interaction banner
-      state.pendingInteraction = snap.pendingInteraction || null;
+      // Pending human interaction queue banner
+      const qList = Array.isArray(snap.pendingInteractions)
+        ? snap.pendingInteractions
+        : (snap.pendingInteraction ? [snap.pendingInteraction] : []);
+      state.pendingInteraction = qList[0] || null;
       const intCard = document.getElementById('interactionCard');
-      if (state.pendingInteraction) {
+      if (qList.length > 0) {
         intCard.classList.add('show');
-        const srcName = state.pendingInteraction.source === 'codex' ? 'Codex' : 'Antigravity';
-        document.getElementById('interactionTitle').textContent = `需要人工操作 · ${srcName} (${state.pendingInteraction.time || ''})`;
-        document.getElementById('interactionBody').textContent = state.pendingInteraction.content || state.pendingInteraction.title || '';
-        const optsEl = document.getElementById('interactionOpts');
-        const opts = Array.isArray(state.pendingInteraction.options) ? state.pendingInteraction.options : [];
-        optsEl.innerHTML = opts.map(o => `<span class="opt-tag">${escapeHtml(o)}</span>`).join('');
+        document.getElementById('interactionTitle').textContent =
+          qList.length > 1 ? `待回复提问队列（共 ${qList.length} 条）` : '待回复提问（完整内容）';
+        const listEl = document.getElementById('interactionList');
+        listEl.innerHTML = qList.map((item, idx) => {
+          const srcName = item.source === 'codex' ? 'Codex' : (item.source === 'antigravity' ? 'Antigravity' : item.source);
+          const lbl = item.sessionLabel ? ` · ${item.sessionLabel}` : '';
+          const tag = qList.length > 1 ? `#${idx + 1} ` : '';
+          const opts = Array.isArray(item.options) ? item.options : [];
+          const retryHtml = item.retryHint ? `<div class="interaction-retry">⚠ ${escapeHtml(item.retryHint)}</div>` : '';
+          const optsHtml = opts.length
+            ? `<div class="interaction-opts">${opts.map(o => `<span class="opt-tag">${escapeHtml(o)}</span>`).join('')}</div>`
+            : '';
+          const safeId = escapeHtml(item.id || '');
+          return `
+            <div class="interaction-item">
+              <div class="interaction-item-head">
+                <span>${tag}${escapeHtml(srcName + lbl)} (${escapeHtml(item.time || '')})</span>
+                <button class="btn ghost" style="padding:2px 8px;font-size:11px;" data-dismiss-id="${safeId}">忽略</button>
+              </div>
+              ${retryHtml}
+              <div class="interaction-body">${escapeHtml(item.content || item.title || '')}</div>
+              ${optsHtml}
+            </div>`;
+        }).join('');
       } else {
         intCard.classList.remove('show');
       }
@@ -1261,8 +1321,27 @@
         .catch(() => {});
     }
 
-    function dismissInteraction() {
-      fetch('/api/dismiss-interaction', { method: 'POST', cache: 'no-store' }).catch(() => {});
+    function dismissInteraction(id) {
+      fetch('/api/dismiss-interaction', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(id ? { interactionId: id } : {}),
+      }).catch(() => {});
+    }
+
+    document.getElementById('interactionList').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dismiss-id]');
+      if (btn) dismissInteraction(btn.getAttribute('data-dismiss-id') || '');
+    });
+
+    function dismissAllInteractions() {
+      fetch('/api/dismiss-interaction', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ all: true }),
+      }).catch(() => {});
     }
 
     function simulateInteraction() {
@@ -1274,12 +1353,16 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           source: src,
+          sessionId: `sim-${Date.now()}`,
+          sessionLabel: '模拟测试',
           kind: 'question',
+          interactiveModal: true,
+          simulated: true,
           title: `${label} 需要你的确认`,
-          content: `测试模拟：${label} 已准备好执行下一步操作，是否继续部署到手机并推送代码？`,
+          content: `测试模拟：${label} 已准备好执行下一步操作，是否继续部署到手机并推送代码？\n（支持多条并发模拟，手机端可左右翻页查看完整内容并确认发送）`,
           options: ['继续执行', '仅部署不推送', '先暂停'],
         }),
-      }).then(() => showToast(`已推送模拟人工介入请求 (${label})`)).catch(() => {});
+      }).then(() => showToast(`已推送模拟提问 (${label})`)).catch(() => {});
     }
 
     function installHooks() {

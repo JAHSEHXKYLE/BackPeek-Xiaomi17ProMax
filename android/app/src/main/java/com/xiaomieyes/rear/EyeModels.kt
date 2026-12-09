@@ -19,11 +19,28 @@ enum class EyeMood {
 data class PendingInteraction(
     val id: String,
     val source: String,
+    val sessionId: String = "",
+    val sessionLabel: String = "",
     val kind: String,
+    val interactiveModal: Boolean = false,
+    val commandApproval: Boolean = false,
     val title: String,
     val content: String,
     val options: List<String>,
     val time: String,
+    val retryHint: String = "",
+    val suppressVibrate: Boolean = false,
+)
+
+data class ReplyAck(
+    val ok: Boolean,
+    val delivered: Boolean = ok,
+    val verified: Boolean = false,
+    val verifying: Boolean = false,
+    val alreadyResolved: Boolean = false,
+    val needsRetry: Boolean = false,
+    val interactionId: String? = null,
+    val message: String,
 )
 
 data class EyeConfig(
@@ -48,6 +65,8 @@ data class ConnectionState(
     val mood: EyeMood = EyeMood.IDLE,
     val displaySources: List<String> = emptyList(),
     val pendingInteraction: PendingInteraction? = null,
+    val pendingInteractions: List<PendingInteraction> = emptyList(),
     val lastReplyFeedback: String = "",
+    val lastReplyAck: ReplyAck? = null,
     val config: EyeConfig = EyeConfig(),
 )

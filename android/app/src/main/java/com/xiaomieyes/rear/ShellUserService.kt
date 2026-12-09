@@ -28,6 +28,8 @@ import kotlin.system.exitProcess
 class ShellUserService : IRearShellService.Stub() {
 
     companion object {
+        private const val OWN_PACKAGE = "com.xiaomieyes.rear"
+        private const val OWN_REAR_COMPONENT = "com.xiaomieyes.rear/.RearEyesActivity"
         private const val XIAOMI_REAR_PKG = "com.xiaomi.subscreencenter"
         private val XIAOMI_REAR_LAUNCHERS = listOf(
             "$XIAOMI_REAR_PKG/.SubScreenLauncher",
@@ -187,10 +189,7 @@ class ShellUserService : IRearShellService.Stub() {
         exitProcess(0)
     }
 
-    override fun execCommand(cmd: String?): String {
-        if (cmd.isNullOrBlank()) return ""
-        return runProc("sh", "-c", cmd).second
-    }
+    private fun isValidRearDisplayId(displayId: Int): Boolean = displayId in 1..16
 
     private fun runProc(vararg args: String): Pair<Boolean, String> {
         return try {
@@ -222,17 +221,18 @@ class ShellUserService : IRearShellService.Stub() {
     }
 
     override fun launchOnDisplay(displayId: Int, component: String?): Boolean {
-        if (component.isNullOrBlank()) return false
+        if (!isValidRearDisplayId(displayId) || component != OWN_REAR_COMPONENT) return false
         val (ok, _) = runProc(
             "/system/bin/am", "start",
             "--display", displayId.toString(),
-            "-n", component,
+            "-n", OWN_REAR_COMPONENT,
             "--ez", "want_rear", "true",
         )
         return ok
     }
 
     override fun moveTaskToDisplay(taskId: Int, displayId: Int): Boolean {
+        if (taskId <= 0 || !isValidRearDisplayId(displayId)) return false
         val (ok, _) = runProc(
             "/system/bin/am", "display", "move-stack",
             taskId.toString(), displayId.toString(),
@@ -241,7 +241,7 @@ class ShellUserService : IRearShellService.Stub() {
     }
 
     override fun wakeDisplay(displayId: Int): Boolean {
-        if (displayId <= 0) return false
+        if (!isValidRearDisplayId(displayId)) return false
         if (injectDisplayKey(displayId, KeyEvent.KEYCODE_WAKEUP)) return true
         return runProc("/system/bin/input", "-d", displayId.toString(), "keyevent", "KEYCODE_WAKEUP").first
     }
@@ -251,7 +251,7 @@ class ShellUserService : IRearShellService.Stub() {
         // intercepted globally by PhoneWindowManager and sleeps the main front screen (Display 0)
         // too. Instead, only release our Display-1-scoped wake lock and let the pure-black
         // BRIGHTNESS_OVERRIDE_OFF window + HyperOS's native subscreen timeout sleep Display 1 alone.
-        if (displayId <= 0) return false
+        if (!isValidRearDisplayId(displayId)) return false
         synchronized(this) {
             releaseWakeLockLocked()
         }
@@ -288,7 +288,7 @@ class ShellUserService : IRearShellService.Stub() {
     }
 
     override fun isPackageForegroundOnDisplay(displayId: Int, packageName: String?): Boolean {
-        if (packageName.isNullOrBlank()) return false
+        if (!isValidRearDisplayId(displayId) || packageName != OWN_PACKAGE) return false
         val (ok, out) = runProc("/system/bin/am", "stack", "list")
         if (!ok) return false
         var inDisplay = false
@@ -298,7 +298,7 @@ class ShellUserService : IRearShellService.Stub() {
                 inDisplay = trimmed.contains("displayId=$displayId") || trimmed.contains("displayId=$displayId ")
             } else if (inDisplay && trimmed.startsWith("taskId=")) {
                 // First task listed under this display's top visible root task
-                if (trimmed.contains(packageName)) return true
+                if (trimmed.contains(OWN_PACKAGE)) return true
             }
         }
         return false
@@ -313,6 +313,7 @@ class ShellUserService : IRearShellService.Stub() {
     }
 
     override fun restoreXiaomiSubScreen(displayId: Int): Boolean {
+        if (!isValidRearDisplayId(displayId)) return false
         for (launcher in XIAOMI_REAR_LAUNCHERS) {
             val (ok, _) = runProc("/system/bin/am", "start", "--display", displayId.toString(), "-n", launcher)
             if (ok) return true

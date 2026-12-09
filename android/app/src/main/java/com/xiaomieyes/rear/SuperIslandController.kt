@@ -52,7 +52,8 @@ object SuperIslandController {
     private var lastMood: EyeMood = EyeMood.IDLE
     private var lastSources: List<String> = emptyList()
     private var lastInteractionId: String? = null
-    private var lastPopupInteractionId: String? = null
+    private var lastPendingCount: Int = 0
+    private var lastPopupSig: String? = null
     private var workingStartedAtMs: Long = 0L
     private var channelCreated = false
     private var interactionChannelCreated = false
@@ -122,15 +123,17 @@ object SuperIslandController {
     }
 
     fun syncState(context: Context, state: ConnectionState) {
+        val pendingCount = state.pendingInteractions.size
         val interaction = state.pendingInteraction
         // Always manage the dedicated heads-up quick-reply banner regardless of Super Island toggle
         if (interaction != null) {
-            if (interaction.id != lastPopupInteractionId) {
-                lastPopupInteractionId = interaction.id
-                postInteractionPopupNotification(context, interaction)
+            val sig = "${interaction.id}#$pendingCount"
+            if (sig != lastPopupSig) {
+                lastPopupSig = sig
+                postInteractionPopupNotification(context, interaction, pendingCount)
             }
-        } else if (lastPopupInteractionId != null) {
-            lastPopupInteractionId = null
+        } else if (lastPopupSig != null) {
+            lastPopupSig = null
             cancelInteractionPopup(context)
         }
 
@@ -146,15 +149,16 @@ object SuperIslandController {
 
         val effectiveSources = when {
             state.displaySources.isNotEmpty() -> state.displaySources
-            interaction != null -> listOf(interaction.source)
+            state.pendingInteractions.isNotEmpty() -> state.pendingInteractions.map { it.source }.filter { it == "antigravity" || it == "codex" }
             else -> emptyList()
         }
 
         if (effectiveMood == EyeMood.IDLE && interaction == null) {
-            if (lastMood != EyeMood.IDLE || lastInteractionId != null) {
+            if (lastMood != EyeMood.IDLE || lastInteractionId != null || lastPendingCount != 0) {
                 lastMood = EyeMood.IDLE
                 lastSources = emptyList()
                 lastInteractionId = null
+                lastPendingCount = 0
                 workingStartedAtMs = 0L
                 cancel(context)
             }
@@ -167,18 +171,20 @@ object SuperIslandController {
 
         val intId = interaction?.id
         val firstFrame = (lastMood == EyeMood.IDLE) || (effectiveMood != lastMood) || (intId != null && intId != lastInteractionId)
-        if (effectiveMood == lastMood && effectiveSources == lastSources && intId == lastInteractionId) return
+        if (effectiveMood == lastMood && effectiveSources == lastSources && intId == lastInteractionId && pendingCount == lastPendingCount) return
 
         lastMood = effectiveMood
         lastSources = effectiveSources
         lastInteractionId = intId
-        postIsland(context, effectiveMood, effectiveSources, interaction, firstFrame)
+        lastPendingCount = pendingCount
+        postIsland(context, effectiveMood, effectiveSources, interaction, pendingCount, firstFrame)
     }
 
     fun cancel(context: Context) {
         lastMood = EyeMood.IDLE
         lastSources = emptyList()
         lastInteractionId = null
+        lastPendingCount = 0
         workingStartedAtMs = 0L
         try {
             context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
@@ -187,7 +193,7 @@ object SuperIslandController {
     }
 
     fun cancelInteractionPopup(context: Context) {
-        lastPopupInteractionId = null
+        lastPopupSig = null
         try {
             context.getSystemService(NotificationManager::class.java)?.cancel(INTERACTION_NOTIF_ID)
         } catch (_: Exception) {
@@ -218,7 +224,11 @@ object SuperIslandController {
      * 1-tap quick option action so the user can reply even while using another app.
      * Tapping the banner opens MainActivity directly into the modal Reply Popup Dialog.
      */
-    private fun postInteractionPopupNotification(context: Context, interaction: PendingInteraction) {
+    private fun postInteractionPopupNotification(
+        context: Context,
+        interaction: PendingInteraction,
+        pendingCount: Int = 1,
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -229,8 +239,9 @@ object SuperIslandController {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
 
         val srcLabel = if (interaction.source == "codex") "Codex" else "Antigravity"
-        val title = interaction.title.ifBlank { "$srcLabel 需要你的回复" }
-        val body = interaction.content.ifBlank { "点击打开弹窗回复智能体" }
+        val queueTag = if (pendingCount > 1) "[共${pendingCount}条] " else ""
+        val title = queueTag + interaction.title.ifBlank { "$srcLabel 需要你的回复" }
+        val body = interaction.content.ifBlank { "点击打开弹窗查看完整内容并回复智能体" }
         val accentColor = Color.parseColor("#FBBF24")
         val logoBmp = renderAgentLogoBitmap(context, listOf(interaction.source), accentColor)
         val smallRes = if (interaction.source == "codex") R.drawable.ic_logo_codex else R.drawable.ic_logo_antigravity
@@ -291,30 +302,33 @@ object SuperIslandController {
             .setColor(accentColor)
             .setShowWhen(true)
             .setWhen(System.currentTimeMillis())
-            .addAction(inlineAction)
 
-        // Add first quick option directly on the heads-up banner for instant 1-tap choice
-        val firstOpt = interaction.options.firstOrNull()?.trim()
-        if (!firstOpt.isNullOrEmpty()) {
-            val optPending = PendingIntent.getBroadcast(
-                context,
-                INTERACTION_NOTIF_ID + 20,
-                Intent(context, InteractionReplyReceiver::class.java).apply {
-                    action = InteractionReplyReceiver.ACTION_QUICK_OPTION
-                    putExtra(InteractionReplyReceiver.EXTRA_SOURCE, interaction.source)
-                    putExtra(InteractionReplyReceiver.EXTRA_INTERACTION_ID, interaction.id)
-                    putExtra(InteractionReplyReceiver.EXTRA_OPTION_TEXT, firstOpt)
-                },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            val shortLabel = if (firstOpt.length > 10) firstOpt.take(9) + "…" else firstOpt
-            builder.addAction(
-                Notification.Action.Builder(
-                    Icon.createWithResource(context, smallRes),
-                    shortLabel,
-                    optPending,
-                ).build()
-            )
+        if (!interaction.commandApproval) {
+            builder.addAction(inlineAction)
+            // Add first quick option directly on the heads-up banner for instant 1-tap choice
+            val firstOpt = interaction.options.firstOrNull()?.trim()
+            if (!firstOpt.isNullOrEmpty()) {
+                val optPending = PendingIntent.getBroadcast(
+                    context,
+                    INTERACTION_NOTIF_ID + 20,
+                    Intent(context, InteractionReplyReceiver::class.java).apply {
+                        action = InteractionReplyReceiver.ACTION_QUICK_OPTION
+                        putExtra(InteractionReplyReceiver.EXTRA_SOURCE, interaction.source)
+                        putExtra(InteractionReplyReceiver.EXTRA_INTERACTION_ID, interaction.id)
+                        putExtra(InteractionReplyReceiver.EXTRA_OPTION_TEXT, firstOpt)
+                        putExtra(InteractionReplyReceiver.EXTRA_OPTION_INDEX, 0)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val shortLabel = if (firstOpt.length > 10) firstOpt.take(9) + "…" else firstOpt
+                builder.addAction(
+                    Notification.Action.Builder(
+                        Icon.createWithResource(context, smallRes),
+                        shortLabel,
+                        optPending,
+                    ).build()
+                )
+            }
         }
 
         builder.addAction(
@@ -356,6 +370,7 @@ object SuperIslandController {
         mood: EyeMood,
         sources: List<String>,
         interaction: PendingInteraction?,
+        pendingCount: Int,
         firstFrame: Boolean,
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -384,11 +399,13 @@ object SuperIslandController {
             else -> "本轮任务已完成 ✓"
         }
         val statusBadge = when {
+            isNeedsAction && pendingCount > 1 -> "${pendingCount}条待回复"
             isNeedsAction -> "需要操作"
             isWorking -> "忙碌中"
             else -> "已完成 ✓"
         }
         val shortChip = when {
+            isNeedsAction && pendingCount > 1 -> "${pendingCount}待复"
             isNeedsAction -> "需回复"
             isWorking -> shortName
             else -> "已完成 ✓"

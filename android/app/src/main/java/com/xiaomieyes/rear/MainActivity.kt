@@ -9,9 +9,12 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -64,7 +67,13 @@ class MainActivity : AppCompatActivity() {
 
     // Human-in-the-loop interaction & reply views
     private lateinit var interactionCard: LinearLayout
+    private lateinit var queueBar: LinearLayout
+    private lateinit var tvQueueIndicator: TextView
+    private lateinit var btnQueuePrev: Button
+    private lateinit var btnQueueNext: Button
     private lateinit var tvInteractionTitle: TextView
+    private lateinit var tvInteractionMeta: TextView
+    private lateinit var tvInteractionRetryHint: TextView
     private lateinit var tvInteractionBody: TextView
     private lateinit var optionsContainer: LinearLayout
     private lateinit var optionsScroll: HorizontalScrollView
@@ -72,14 +81,24 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvReplyFeedback: TextView
     private lateinit var btnTargetAgy: Button
     private lateinit var btnTargetCodex: Button
+    private lateinit var btnSendReply: Button
+    private lateinit var btnPressEnterCard: Button
     private lateinit var btnOpenPopupDialog: Button
     private lateinit var btnDismissInteraction: Button
 
     private var selectedReplyTarget: String = "antigravity"
-    private var renderedInteractionId: String? = null
+    private var selectedQueueInteractionId: String? = null
+    private var cardSelectedOptionIndex: Int? = null
+    private var renderedInteractionSig: String? = null
     private var interactionDialog: AlertDialog? = null
     private var activeDialogInteractionId: String? = null
-    private var snoozedDialogInteractionId: String? = null
+    private var activeDialogSignature: String? = null
+    private var dialogSendBtn: Button? = null
+    private var dialogStatusTv: TextView? = null
+    private var dialogPressEnterBtn: Button? = null
+    private var dialogInputRef: EditText? = null
+    private var dialogSendingInFlight: Boolean = false
+    private val snoozedDialogInteractionIds = HashSet<String>()
     private var forceOpenPopupPending: Boolean = false
     private var isActivityResumed: Boolean = false
 
@@ -99,11 +118,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val replyAckListener: (Boolean, String) -> Unit = { ok, msg ->
-        tvReplyFeedback.text = if (ok) "✓ $msg" else "× $msg"
-        tvReplyFeedback.setTextColor(if (ok) Color.parseColor("#34D399") else Color.parseColor("#F87171"))
+    private val replyAckListener: (ReplyAck) -> Unit = { ack ->
+        val colorHex = when {
+            ack.alreadyResolved || (ack.delivered && ack.verified) -> "#34D399"
+            ack.delivered && ack.verifying -> "#60A5FA"
+            ack.needsRetry || !ack.ok -> "#FBBF24"
+            else -> "#34D399"
+        }
+        val prefix = when {
+            ack.alreadyResolved || (ack.delivered && ack.verified) -> ""
+            ack.delivered && ack.verifying -> "⏳ "
+            ack.needsRetry || !ack.ok -> "⚠ "
+            else -> "✓ "
+        }
+        tvReplyFeedback.text = "$prefix${ack.message}"
+        tvReplyFeedback.setTextColor(Color.parseColor(colorHex))
         tvReplyFeedback.visibility = View.VISIBLE
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+        val matchesDialog = activeDialogInteractionId != null &&
+            (ack.interactionId == null || ack.interactionId == activeDialogInteractionId)
+        if (matchesDialog && interactionDialog?.isShowing == true) {
+            dialogSendingInFlight = false
+            if (ack.alreadyResolved || (ack.delivered && !ack.needsRetry)) {
+                dismissInteractionDialog(snooze = false)
+                // If another agent still has a queued question waiting, show it next automatically
+                val nextWaiting = LanClient.getState().pendingInteractions
+                    .firstOrNull { it.id != ack.interactionId && it.id !in snoozedDialogInteractionIds }
+                if (isActivityResumed && nextWaiting != null) {
+                    selectedQueueInteractionId = nextWaiting.id
+                    showInteractionPopupDialog(nextWaiting, LanClient.getState().pendingInteractions)
+                }
+            } else {
+                dialogSendBtn?.isEnabled = true
+                dialogSendBtn?.text = "重新确认并发送"
+                dialogStatusTv?.apply {
+                    text = "⚠ ${ack.message}"
+                    setTextColor(Color.parseColor("#FBBF24"))
+                    visibility = View.VISIBLE
+                }
+                dialogPressEnterBtn?.visibility = View.VISIBLE
+            }
+        }
+        Toast.makeText(this, ack.message, if (ack.needsRetry) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
     }
 
     private val connListener: (ConnectionState) -> Unit = { st ->
@@ -112,11 +168,12 @@ class MainActivity : AppCompatActivity() {
         previewEyes.setEyeConfig(st.config)
         tvConnStatus.text = st.statusText
         tvConnStatus.setTextColor(if (st.connected) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
+        val qSuffix = if (st.pendingInteractions.size > 1) "（共 ${st.pendingInteractions.size} 条待回复）" else ""
         val moodZh = when (st.mood) {
             EyeMood.IDLE -> "常态（两只白色眼睛）"
             EyeMood.WORKING -> "工作中（忙碌动效）"
             EyeMood.COMPLETED -> "任务完成（开心笑眼）"
-            EyeMood.NEEDS_ACTION -> "疑问等待中（请及时回复）"
+            EyeMood.NEEDS_ACTION -> "疑问等待中$qSuffix"
         }
         val srcTag = if (st.displaySources.isNotEmpty()) {
             val agy = st.displaySources.count { it == "antigravity" }
@@ -133,7 +190,7 @@ class MainActivity : AppCompatActivity() {
             etHost.setText(st.serverHost)
             etPort.setText(st.serverPort.toString())
         }
-        renderInteractionCard(st.pendingInteraction)
+        renderInteractionQueue(st.pendingInteractions)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -160,13 +217,13 @@ class MainActivity : AppCompatActivity() {
         val openPopup = intent?.getBooleanExtra("open_reply_popup", false) == true
         val focusReply = intent?.getBooleanExtra("focus_reply", false) == true
         if (openPopup || focusReply) {
-            snoozedDialogInteractionId = null
+            snoozedDialogInteractionIds.clear()
             forceOpenPopupPending = true
-            LanClient.getState().pendingInteraction?.let { pending ->
-                if (isActivityResumed) {
-                    forceOpenPopupPending = false
-                    showInteractionPopupDialog(pending)
-                }
+            val list = LanClient.getState().pendingInteractions
+            val target = resolveSelectedInteraction(list)
+            if (target != null && isActivityResumed) {
+                forceOpenPopupPending = false
+                showInteractionPopupDialog(target, list)
             }
         }
     }
@@ -195,11 +252,13 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
-        LanClient.getState().pendingInteraction?.let { pending ->
-            if (forceOpenPopupPending || (pending.id != activeDialogInteractionId && pending.id != snoozedDialogInteractionId)) {
-                forceOpenPopupPending = false
-                showInteractionPopupDialog(pending)
-            }
+        val list = LanClient.getState().pendingInteractions
+        val target = resolveSelectedInteraction(list)
+        if (target != null &&
+            (forceOpenPopupPending || (target.id != activeDialogInteractionId && target.id !in snoozedDialogInteractionIds))
+        ) {
+            forceOpenPopupPending = false
+            showInteractionPopupDialog(target, list)
         }
     }
 
@@ -224,9 +283,51 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun resolveSelectedInteraction(list: List<PendingInteraction>): PendingInteraction? {
+        if (list.isEmpty()) {
+            selectedQueueInteractionId = null
+            return null
+        }
+        val matched = selectedQueueInteractionId?.let { id -> list.firstOrNull { it.id == id } }
+        val chosen = matched ?: list.first()
+        selectedQueueInteractionId = chosen.id
+        return chosen
+    }
+
+    private fun cycleQueueSelection(delta: Int, reopenDialog: Boolean) {
+        val list = LanClient.getState().pendingInteractions
+        if (list.size <= 1) return
+        val curIdx = list.indexOfFirst { it.id == selectedQueueInteractionId }.coerceAtLeast(0)
+        val nextIdx = (curIdx + delta + list.size) % list.size
+        val nextItem = list[nextIdx]
+        selectedQueueInteractionId = nextItem.id
+        cardSelectedOptionIndex = null
+        snoozedDialogInteractionIds.remove(nextItem.id)
+        renderInteractionQueue(list)
+        if (reopenDialog && isActivityResumed) {
+            showInteractionPopupDialog(nextItem, list)
+        }
+    }
+
+    private fun formatAgentBadge(interaction: PendingInteraction): String {
+        val base = when (interaction.source.lowercase()) {
+            "codex" -> "Codex"
+            "antigravity" -> "Antigravity"
+            else -> interaction.source.ifBlank { "AI" }
+        }
+        return if (interaction.sessionLabel.isNotBlank()) "$base · ${interaction.sessionLabel}" else base
+    }
+
+    private fun formatKindLabel(interaction: PendingInteraction): String = when {
+        interaction.commandApproval -> "电脑端授权弹窗"
+        interaction.kind == "approval" -> "计划审阅确认"
+        interaction.interactiveModal -> "交互选择弹窗"
+        else -> "对话提问"
+    }
+
     private fun dismissInteractionDialog(snooze: Boolean) {
         if (snooze && activeDialogInteractionId != null) {
-            snoozedDialogInteractionId = activeDialogInteractionId
+            snoozedDialogInteractionIds.add(activeDialogInteractionId!!)
         }
         try {
             interactionDialog?.dismiss()
@@ -234,31 +335,97 @@ class MainActivity : AppCompatActivity() {
         }
         interactionDialog = null
         activeDialogInteractionId = null
+        activeDialogSignature = null
+        dialogSendBtn = null
+        dialogStatusTv = null
+        dialogPressEnterBtn = null
+        dialogInputRef = null
+        dialogSendingInFlight = false
     }
 
     /**
-     * Automatically pops up a high-contrast dark modal dialog inside the phone app whenever
-     * Antigravity or Codex asks a question or presents options requiring user feedback.
+     * Full-content, multi-agent modal reply dialog with explicit selection & confirm-and-send,
+     * keeping the dialog open for 1-tap retry if desktop delivery fails or awaits Enter.
+     * Automatically closes the moment the user replies manually on PC!
      */
-    private fun showInteractionPopupDialog(interaction: PendingInteraction) {
+    private fun showInteractionPopupDialog(
+        interaction: PendingInteraction,
+        queue: List<PendingInteraction> = LanClient.getState().pendingInteractions,
+    ) {
         if (isFinishing || isDestroyed) return
-        if (interactionDialog?.isShowing == true && activeDialogInteractionId == interaction.id) return
+        val qIdx = queue.indexOfFirst { it.id == interaction.id }.coerceAtLeast(0)
+        val qTotal = queue.size.coerceAtLeast(1)
+        val sig = "${interaction.id}|${interaction.content.length}|${interaction.retryHint}|$qIdx/$qTotal"
+        if (interactionDialog?.isShowing == true && activeDialogSignature == sig) return
 
         dismissInteractionDialog(snooze = false)
         activeDialogInteractionId = interaction.id
+        activeDialogSignature = sig
+        selectedQueueInteractionId = interaction.id
         selectedReplyTarget = if (interaction.source == "codex") "codex" else "antigravity"
         updateReplyTargetButtons()
 
         val srcLabel = if (interaction.source == "codex") "Codex" else "Antigravity"
+        val badgeLabel = formatAgentBadge(interaction)
+        val kindLabel = formatKindLabel(interaction)
         val logoRes = if (interaction.source == "codex") R.drawable.ic_logo_codex else R.drawable.ic_logo_antigravity
 
+        val screenH = resources.displayMetrics.heightPixels
+        val bodyHeightPx = (screenH * 0.34f).toInt().coerceIn(dp(200), dp(360))
+
+        val outerScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            background = ColorDrawable(Color.TRANSPARENT)
+        }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg("#12151F", "#FBBF24", 22)
-            setPadding(dp(18), dp(18), dp(18), dp(16))
+            setPadding(dp(16), dp(16), dp(16), dp(14))
+        }
+        outerScroll.addView(container, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        // Multi-agent queue switcher bar (shown when 2+ agents/sessions ask concurrently)
+        if (qTotal > 1) {
+            val pagerRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = cardBg("#1C1A12", "#926B1F", 10)
+                setPadding(dp(8), dp(5), dp(8), dp(5))
+            }
+            val btnPrev = styledButton("< 上一条", primary = false) {
+                cycleQueueSelection(-1, reopenDialog = true)
+            }.apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                minHeight = 0
+                minimumHeight = 0
+            }
+            val tvPager = TextView(this).apply {
+                text = "待回复队列 ${qIdx + 1} / $qTotal"
+                setTextColor(Color.parseColor("#FDE68A"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                paint.isFakeBoldText = true
+                gravity = Gravity.CENTER
+            }
+            val btnNext = styledButton("下一条 >", primary = false) {
+                cycleQueueSelection(1, reopenDialog = true)
+            }.apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                minHeight = 0
+                minimumHeight = 0
+            }
+            pagerRow.addView(btnPrev, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            pagerRow.addView(tvPager, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            pagerRow.addView(btnNext, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            container.addView(pagerRow, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) })
         }
 
-        // Header: Agent Brand Badge + Amber Title + Timestamp
+        // Header: Agent Brand Badge + Amber Title + Kind + Timestamp
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -279,115 +446,243 @@ class MainActivity : AppCompatActivity() {
 
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleCol.addView(TextView(this).apply {
-            text = "$srcLabel 有疑问等待回复"
+            text = "$badgeLabel 等待回复"
             setTextColor(Color.parseColor("#FBBF24"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             paint.isFakeBoldText = true
         })
         titleCol.addView(TextView(this).apply {
             val timePart = if (interaction.time.isNotBlank()) "${interaction.time} · " else ""
-            text = "${timePart}请点选下方选项或直接输入回复"
+            val lenPart = if (interaction.content.length > 200) " · 全文 ${interaction.content.length} 字（可上下滑动）" else ""
+            text = "$timePart$kindLabel$lenPart"
             setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         })
         headerRow.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         container.addView(headerRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(12) })
-
-        // Scrollable Question Body
-        val bodyScroll = ScrollView(this).apply {
-            background = cardBg("#0A0C12", "#262D40", 12)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            addView(TextView(this@MainActivity).apply {
-                text = buildString {
-                    if (interaction.title.isNotBlank() && !interaction.content.startsWith(interaction.title)) {
-                        append(interaction.title)
-                        append("\n\n")
-                    }
-                    append(interaction.content.ifBlank { "智能体正在等待你的确认或反馈。" })
-                }
-                setTextColor(Color.parseColor("#F8FAFC"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setLineSpacing(dp(3).toFloat(), 1.0f)
-            })
-        }
-        container.addView(bodyScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(168)
-        ).apply { bottomMargin = dp(12) })
-
-        // Quick 1-Tap Option Buttons (if provided or extracted)
-        if (interaction.options.isNotEmpty()) {
-            container.addView(TextView(this).apply {
-                text = "快捷选项（点击立即回复）："
-                setTextColor(Color.parseColor("#CBD5E1"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(0, 0, 0, dp(6))
-            })
-            val optsCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            for (opt in interaction.options.take(5)) {
-                val optBtn = Button(this).apply {
-                    text = opt
-                    isAllCaps = false
-                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTextColor(Color.parseColor("#FEF3C7"))
-                    background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#1D1B14"))
-                        setStroke(dp(1), Color.parseColor("#926B1F"))
-                        cornerRadius = dp(11).toFloat()
-                    }
-                    setPadding(dp(13), dp(9), dp(13), dp(9))
-                    setOnClickListener {
-                        dismissInteractionDialog(snooze = false)
-                        sendUserReply(opt, interaction.id)
-                    }
-                }
-                optsCol.addView(optBtn, LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(6) })
-            }
-            container.addView(optsCol, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6) })
-        }
-
-        // Custom Freeform Reply Box
-        val dialogInput = EditText(this).apply {
-            hint = "或直接输入自定义回复发给 $srcLabel..."
-            setHintTextColor(Color.parseColor("#64748B"))
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = cardBg("#0A0C12", "#333B52", 11)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            minLines = 2
-            maxLines = 4
-            gravity = Gravity.TOP or Gravity.START
-        }
-        container.addView(dialogInput, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(10) })
 
-        // Primary Send Button
-        val btnDialogSend = styledButton("立即发送回复", primary = true) {
-            val txt = dialogInput.text.toString().trim()
-            if (txt.isEmpty()) {
-                Toast.makeText(this, "请先输入回复内容或点选上方选项", Toast.LENGTH_SHORT).show()
+        // Retry / Unverified Warning Banner (if present)
+        val statusTv = TextView(this).apply {
+            background = cardBg("#261B0D", "#F59E0B", 10)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setTextColor(Color.parseColor("#FDE68A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2).toFloat(), 1.0f)
+            if (interaction.retryHint.isNotBlank()) {
+                text = "⚠ ${interaction.retryHint}"
+                visibility = View.VISIBLE
             } else {
-                dismissInteractionDialog(snooze = false)
-                sendUserReply(txt, interaction.id)
+                visibility = View.GONE
             }
         }
-        container.addView(btnDialogSend, LinearLayout.LayoutParams(
+        dialogStatusTv = statusTv
+        container.addView(statusTv, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(8) })
 
+        // Full, Untruncated, Selectable, Smooth-Scrolling Question Body
+        val fullBodyText = buildString {
+            if (interaction.title.isNotBlank() && !interaction.content.startsWith(interaction.title)) {
+                append(interaction.title)
+                append("\n\n")
+            }
+            append(interaction.content.ifBlank { "智能体正在等待你的确认或反馈。" })
+        }
+        val bodyScroll = ScrollView(this).apply {
+            background = cardBg("#0A0C12", "#262D40", 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            isVerticalScrollBarEnabled = true
+            setOnTouchListener { v, event ->
+                if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_MOVE) {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                } else if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
+            addView(TextView(this@MainActivity).apply {
+                text = fullBodyText
+                setTextColor(Color.parseColor("#F8FAFC"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setLineSpacing(dp(3).toFloat(), 1.0f)
+                setTextIsSelectable(true)
+            })
+        }
+        val bodyLpHeight = if (fullBodyText.length < 180) ViewGroup.LayoutParams.WRAP_CONTENT else bodyHeightPx
+        container.addView(bodyScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, bodyLpHeight
+        ).apply { bottomMargin = dp(10) })
+
+        if (interaction.commandApproval) {
+            // Elevated OS sandbox-bypass approval: strictly manual confirm on PC (never auto-bypass!)
+            container.addView(TextView(this).apply {
+                text = "🔒 该操作涉及电脑端沙盒外命令授权，请在电脑弹窗直接点击「允许」或「拒绝」。操作完成后，手机背屏疑问表情与本弹窗会自动消失。"
+                setTextColor(Color.parseColor("#FDE68A"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setLineSpacing(dp(3).toFloat(), 1.0f)
+                background = cardBg("#1E1A11", "#926B1F", 10)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) })
+        } else {
+            var chosenOptionIdx: Int? = null
+            var chosenOptionText: String? = null
+            val optButtons = mutableListOf<Button>()
+            lateinit var btnDialogSend: Button
+            lateinit var dialogInput: EditText
+
+            fun refreshOptionStyles() {
+                optButtons.forEachIndexed { idx, btn ->
+                    val active = (chosenOptionIdx == idx)
+                    btn.setTextColor(if (active) Color.parseColor("#0B0D12") else Color.parseColor("#FEF3C7"))
+                    btn.paint.isFakeBoldText = active
+                    btn.background = GradientDrawable().apply {
+                        setColor(if (active) Color.parseColor("#FBBF24") else Color.parseColor("#1D1B14"))
+                        setStroke(dp(if (active) 2 else 1), Color.parseColor(if (active) "#FDE68A" else "#926B1F"))
+                        cornerRadius = dp(11).toFloat()
+                    }
+                }
+                if (!dialogSendingInFlight) {
+                    val customTxt = dialogInput.text.toString().trim()
+                    btnDialogSend.text = when {
+                        customTxt.isNotEmpty() -> "确认并发送自定义回复给 $srcLabel"
+                        chosenOptionIdx != null -> "确认并发送第 ${chosenOptionIdx!! + 1} 项给 $srcLabel"
+                        else -> "确认并发送回复给 $srcLabel"
+                    }
+                }
+            }
+
+            if (interaction.options.isNotEmpty()) {
+                container.addView(TextView(this).apply {
+                    text = "点选下方选项后，点击底部「确认并发送」（防误触）："
+                    setTextColor(Color.parseColor("#CBD5E1"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setPadding(0, 0, 0, dp(6))
+                })
+                val optsCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                interaction.options.forEachIndexed { idx, opt ->
+                    val optBtn = Button(this).apply {
+                        text = opt
+                        isAllCaps = false
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setLineSpacing(dp(2).toFloat(), 1.0f)
+                        setPadding(dp(12), dp(9), dp(12), dp(9))
+                        setOnClickListener {
+                            if (dialogSendingInFlight) return@setOnClickListener
+                            chosenOptionIdx = idx
+                            chosenOptionText = opt
+                            if (dialogInput.text.isNotEmpty()) {
+                                dialogInput.setText("")
+                            }
+                            refreshOptionStyles()
+                        }
+                    }
+                    optButtons.add(optBtn)
+                    optsCol.addView(optBtn, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(6) })
+                }
+                container.addView(optsCol, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(4) })
+            }
+
+            // Custom Freeform Reply Box
+            dialogInput = EditText(this).apply {
+                hint = "或输入自定义完整回复发给 $srcLabel..."
+                setHintTextColor(Color.parseColor("#64748B"))
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                background = cardBg("#0A0C12", "#333B52", 11)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                minLines = 2
+                maxLines = 5
+                gravity = Gravity.TOP or Gravity.START
+            }
+            dialogInputRef = dialogInput
+            container.addView(dialogInput, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) })
+
+            // Primary Confirm & Send Button (keeps dialog alive until PC confirms delivered!)
+            btnDialogSend = styledButton("确认并发送回复给 $srcLabel", primary = true) {
+                if (dialogSendingInFlight) return@styledButton
+                val customTxt = dialogInput.text.toString().trim()
+                val finalTxt = if (customTxt.isNotEmpty()) customTxt else chosenOptionText.orEmpty().trim()
+                val optIdx = if (customTxt.isNotEmpty()) null else chosenOptionIdx
+                if (finalTxt.isEmpty()) {
+                    Toast.makeText(this, "请先点选上方选项或输入回复内容", Toast.LENGTH_SHORT).show()
+                    return@styledButton
+                }
+                if (interaction.id.startsWith("local-")) {
+                    dismissInteractionDialog(snooze = false)
+                    sendUserReply(finalTxt, interaction.id, optIdx, sourceOverride = interaction.source)
+                    return@styledButton
+                }
+                dialogSendingInFlight = true
+                btnDialogSend.isEnabled = false
+                btnDialogSend.text = "正在精准投递并提交到 $srcLabel…"
+                statusTv.apply {
+                    text = "⏳ 正在将回复发送到电脑端 $badgeLabel 窗口并提交…"
+                    setTextColor(Color.parseColor("#93C5FD"))
+                    visibility = View.VISIBLE
+                }
+                sendUserReply(finalTxt, interaction.id, optIdx, sourceOverride = interaction.source)
+            }
+            dialogSendBtn = btnDialogSend
+            container.addView(btnDialogSend, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) })
+
+            // Dedicated "补按回车提交" helper (shown whenever a prior delivery needs retry/unverified)
+            val btnEnterOnly = styledButton("仅补按回车 / 点击提交（防重复粘贴）", primary = false) {
+                if (dialogSendingInFlight) return@styledButton
+                dialogSendingInFlight = true
+                btnDialogSend.isEnabled = false
+                statusTv.apply {
+                    text = "⏳ 正在向 $srcLabel 窗口补发提交 / 回车…"
+                    setTextColor(Color.parseColor("#93C5FD"))
+                    visibility = View.VISIBLE
+                }
+                LanClient.sendReply(
+                    source = interaction.source,
+                    text = "",
+                    interactionId = interaction.id,
+                    autoSubmit = true,
+                    pressEnterOnly = true,
+                )
+            }.apply {
+                visibility = if (interaction.retryHint.isNotBlank()) View.VISIBLE else View.GONE
+            }
+            dialogPressEnterBtn = btnEnterOnly
+            container.addView(btnEnterOnly, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) })
+
+            dialogInput.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    if (!s.isNullOrBlank() && chosenOptionIdx != null) {
+                        chosenOptionIdx = null
+                        chosenOptionText = null
+                    }
+                    refreshOptionStyles()
+                }
+            })
+            refreshOptionStyles()
+        }
+
         // Bottom Secondary Row: Snooze ("稍后") & Dismiss ("忽略")
         val bottomRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnLater = styledButton("稍后回复", primary = false) {
+        val btnLater = styledButton("收起到主页", primary = false) {
             dismissInteractionDialog(snooze = true)
         }
-        val btnIgnore = styledButton("忽略此次提问", primary = false) {
+        val btnIgnore = styledButton("忽略此条", primary = false) {
             dismissInteractionDialog(snooze = false)
             LanClient.dismissInteraction(interaction.id)
         }
@@ -396,13 +691,18 @@ class MainActivity : AppCompatActivity() {
         container.addView(bottomRow)
 
         val dlg = AlertDialog.Builder(this)
-            .setView(container)
+            .setView(outerScroll)
             .setCancelable(true)
             .create()
         dlg.setOnCancelListener {
-            snoozedDialogInteractionId = interaction.id
+            snoozedDialogInteractionIds.add(interaction.id)
             interactionDialog = null
             activeDialogInteractionId = null
+            activeDialogSignature = null
+            dialogSendBtn = null
+            dialogStatusTv = null
+            dialogPressEnterBtn = null
+            dialogSendingInFlight = false
         }
         dlg.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -412,53 +712,100 @@ class MainActivity : AppCompatActivity() {
         dlg.show()
     }
 
-    private fun renderInteractionCard(interaction: PendingInteraction?) {
-        if (interaction == null) {
-            if (renderedInteractionId != null) {
-                renderedInteractionId = null
-            }
-            snoozedDialogInteractionId = null
+    private fun renderInteractionQueue(list: List<PendingInteraction>) {
+        // Prune snoozed IDs that have already been resolved (e.g. answered on PC!)
+        val activeIds = list.map { it.id }.toSet()
+        snoozedDialogInteractionIds.retainAll(activeIds)
+
+        // CRITICAL: If the currently open popup dialog's interaction was resolved on PC, close it IMMEDIATELY!
+        if (activeDialogInteractionId != null && activeDialogInteractionId !in activeIds) {
             dismissInteractionDialog(snooze = false)
+        }
+
+        val interaction = resolveSelectedInteraction(list)
+        if (interaction == null) {
+            renderedInteractionSig = null
+            cardSelectedOptionIndex = null
+            queueBar.visibility = View.GONE
+            tvInteractionMeta.visibility = View.GONE
+            tvInteractionRetryHint.visibility = View.GONE
+            btnPressEnterCard.visibility = View.GONE
             interactionCard.background = cardBg("#13161E", "#232836", 16)
             tvInteractionTitle.text = "远程回复智能体（当前无待处理请求）"
             tvInteractionTitle.setTextColor(Color.WHITE)
-            tvInteractionBody.text = "当 Antigravity 或 Codex 提出问题、请求确认或给出选项时，背屏会显示疑问表情，手机端会自动弹出回复窗口供你及时反馈。"
+            tvInteractionBody.text = "当 Antigravity 或 Codex（含多会话 / 子智能体）提出问题、请求确认或给出选项时，背屏会显示疑问表情，手机端会自动弹出完整回复窗口；电脑端手动回复后会自动清除。"
             tvInteractionBody.setTextColor(Color.parseColor("#8B93A7"))
             optionsScroll.visibility = View.GONE
             btnOpenPopupDialog.visibility = View.GONE
             btnDismissInteraction.visibility = View.GONE
+            btnSendReply.isEnabled = true
+            btnSendReply.text = "发送消息给智能体"
             updateReplyTargetButtons()
             return
         }
 
-        // Highlight pending human action!
+        val curIdx = list.indexOfFirst { it.id == interaction.id }.coerceAtLeast(0)
+        if (list.size > 1) {
+            queueBar.visibility = View.VISIBLE
+            tvQueueIndicator.text = "多智能体待回复：${curIdx + 1} / ${list.size}"
+        } else {
+            queueBar.visibility = View.GONE
+        }
+
+        // Highlight pending human action with FULL untruncated text!
         interactionCard.background = cardBg("#1A1710", "#FBBF24", 16)
-        val srcLabel = if (interaction.source == "codex") "Codex" else "Antigravity"
+        val badgeLabel = formatAgentBadge(interaction)
         val timeSuffix = if (interaction.time.isNotBlank()) " · ${interaction.time}" else ""
-        tvInteractionTitle.text = "疑问待回复：$srcLabel$timeSuffix"
+        tvInteractionTitle.text = "疑问待回复：$badgeLabel$timeSuffix"
         tvInteractionTitle.setTextColor(Color.parseColor("#FBBF24"))
+
+        val lenNote = if (interaction.content.length > 200) " · 全文 ${interaction.content.length} 字" else ""
+        tvInteractionMeta.text = "${formatKindLabel(interaction)}$lenNote · 电脑端手动回复后将自动消除"
+        tvInteractionMeta.visibility = View.VISIBLE
+
+        if (interaction.retryHint.isNotBlank()) {
+            tvInteractionRetryHint.text = "⚠ ${interaction.retryHint}"
+            tvInteractionRetryHint.visibility = View.VISIBLE
+            btnPressEnterCard.visibility = if (interaction.commandApproval) View.GONE else View.VISIBLE
+        } else {
+            tvInteractionRetryHint.visibility = View.GONE
+            btnPressEnterCard.visibility = View.GONE
+        }
+
         tvInteractionBody.text = buildString {
-            if (interaction.title.isNotBlank()) {
+            if (interaction.title.isNotBlank() && !interaction.content.startsWith(interaction.title)) {
                 append(interaction.title)
-                append("\n")
+                append("\n\n")
             }
             append(interaction.content)
         }
         tvInteractionBody.setTextColor(Color.parseColor("#F8FAFC"))
         btnOpenPopupDialog.visibility = View.VISIBLE
         btnDismissInteraction.visibility = View.VISIBLE
+        btnSendReply.isEnabled = !interaction.commandApproval
+        btnSendReply.text = if (interaction.commandApproval) "请在电脑端手动授权" else "确认并发送回复"
 
-        if (renderedInteractionId != interaction.id) {
-            renderedInteractionId = interaction.id
-            selectedReplyTarget = if (interaction.source == "codex") "codex" else "antigravity"
-            updateReplyTargetButtons()
+        val sig = "${interaction.id}|${interaction.options.size}|${interaction.retryHint}|$curIdx/${list.size}"
+        if (renderedInteractionSig != sig) {
+            val isNewId = renderedInteractionSig?.substringBefore('|') != interaction.id
+            renderedInteractionSig = sig
+            if (isNewId) {
+                cardSelectedOptionIndex = null
+                selectedReplyTarget = if (interaction.source == "codex") "codex" else "antigravity"
+                updateReplyTargetButtons()
+            }
 
             optionsContainer.removeAllViews()
-            if (interaction.options.isNotEmpty()) {
+            if (interaction.options.isNotEmpty() && !interaction.commandApproval) {
                 optionsScroll.visibility = View.VISIBLE
-                for (opt in interaction.options) {
-                    val chip = styledButton(opt, primary = false) {
-                        sendUserReply(opt, interaction.id)
+                interaction.options.forEachIndexed { idx, opt ->
+                    val chip = styledButton(opt, primary = (cardSelectedOptionIndex == idx)) {
+                        cardSelectedOptionIndex = idx
+                        etReplyInput.setText(opt)
+                        etReplyInput.setSelection(opt.length)
+                        Toast.makeText(this, "已选中第 ${idx + 1} 项，点「确认并发送回复」立即提交", Toast.LENGTH_SHORT).show()
+                        renderedInteractionSig = null
+                        renderInteractionQueue(LanClient.getState().pendingInteractions)
                     }.apply {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setPadding(dp(12), dp(7), dp(12), dp(7))
@@ -476,13 +823,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Auto-pop the modal reply dialog immediately when a new question arrives in foreground!
-        if (isActivityResumed &&
-            interaction.id != activeDialogInteractionId &&
-            (forceOpenPopupPending || interaction.id != snoozedDialogInteractionId)
-        ) {
-            forceOpenPopupPending = false
-            showInteractionPopupDialog(interaction)
+        // Auto-pop or refresh modal reply dialog when a new question (or retryHint) arrives in foreground!
+        if (isActivityResumed) {
+            val dialogTarget = if (activeDialogInteractionId != null && activeDialogInteractionId in activeIds) {
+                list.firstOrNull { it.id == activeDialogInteractionId } ?: interaction
+            } else {
+                list.firstOrNull { it.id !in snoozedDialogInteractionIds } ?: interaction
+            }
+            val needOpen = forceOpenPopupPending ||
+                (dialogTarget.id != activeDialogInteractionId && dialogTarget.id !in snoozedDialogInteractionIds)
+            val hasDraft = dialogInputRef?.text?.isNotBlank() == true
+            val needUpdateRetry = interactionDialog?.isShowing == true &&
+                activeDialogInteractionId == dialogTarget.id &&
+                !dialogSendingInFlight &&
+                !hasDraft &&
+                activeDialogSignature != "${dialogTarget.id}|${dialogTarget.content.length}|${dialogTarget.retryHint}|${list.indexOfFirst { it.id == dialogTarget.id }.coerceAtLeast(0)}/${list.size}"
+            if (needOpen || needUpdateRetry) {
+                forceOpenPopupPending = false
+                showInteractionPopupDialog(dialogTarget, list)
+            }
         }
     }
 
@@ -500,12 +859,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun sendUserReply(text: String, interactionId: String? = LanClient.getState().pendingInteraction?.id) {
+    private fun sendUserReply(
+        text: String,
+        interactionId: String? = selectedQueueInteractionId ?: LanClient.getState().pendingInteraction?.id,
+        optionIndex: Int? = null,
+        sourceOverride: String? = null,
+    ) {
         val clean = text.trim()
         if (clean.isEmpty()) {
-            Toast.makeText(this, "请先输入要回复的内容", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "请先点选选项或输入要回复的内容", Toast.LENGTH_SHORT).show()
             return
         }
+        val targetSource = sourceOverride?.takeIf { it.isNotBlank() } ?: selectedReplyTarget
         // Handle local offline preview test interactions gracefully
         if (interactionId != null && interactionId.startsWith("local-")) {
             LanClient.dismissInteraction(interactionId)
@@ -514,18 +879,23 @@ class MainActivity : AppCompatActivity() {
             tvReplyFeedback.visibility = View.VISIBLE
             Toast.makeText(this, "本地模拟已回复：$clean", Toast.LENGTH_SHORT).show()
             etReplyInput.setText("")
+            cardSelectedOptionIndex = null
             return
         }
-        tvReplyFeedback.text = "正在发送回复到电脑..."
-        tvReplyFeedback.setTextColor(Color.parseColor("#94A3B8"))
+        tvReplyFeedback.text = "⏳ 正在投递并提交到电脑端 ${if (targetSource == "codex") "Codex" else "Antigravity"}…"
+        tvReplyFeedback.setTextColor(Color.parseColor("#93C5FD"))
         tvReplyFeedback.visibility = View.VISIBLE
         LanClient.sendReply(
-            source = selectedReplyTarget,
+            source = targetSource,
             text = clean,
             interactionId = interactionId,
             autoSubmit = true,
+            optionIndex = optionIndex,
         )
-        etReplyInput.setText("")
+        if (interactionDialog?.isShowing != true) {
+            etReplyInput.setText("")
+            cardSelectedOptionIndex = null
+        }
     }
 
     private fun isShizukuInstalled(): Boolean = try {
@@ -703,12 +1073,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "小米 17 Pro Max 背屏小眼睛"
+            text = "背屏盯盯 · BackPeek"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            paint.isFakeBoldText = true
         })
         root.addView(TextView(this).apply {
-            text = "v1.6.0 · 疑问表情 + 手机弹窗及时回复 · 多智能体超级岛"
+            text = "v1.7.1 · 小米 17 Pro Max 妙享背屏 AI 伴侣 · 多智能体直回与超级岛"
             setTextColor(Color.parseColor("#8B93A7"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(4), 0, dp(16))
@@ -743,19 +1114,78 @@ class MainActivity : AppCompatActivity() {
             background = cardBg()
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
+        queueBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = cardBg("#221D11", "#926B1F", 10)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            visibility = View.GONE
+        }
+        btnQueuePrev = styledButton("< 上一条", primary = false) {
+            cycleQueueSelection(-1, reopenDialog = false)
+        }.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            minHeight = 0
+            minimumHeight = 0
+        }
+        tvQueueIndicator = TextView(this).apply {
+            text = "多智能体待回复：1 / 1"
+            setTextColor(Color.parseColor("#FDE68A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
+        }
+        btnQueueNext = styledButton("下一条 >", primary = false) {
+            cycleQueueSelection(1, reopenDialog = false)
+        }.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            minHeight = 0
+            minimumHeight = 0
+        }
+        queueBar.addView(btnQueuePrev, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        queueBar.addView(tvQueueIndicator, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        queueBar.addView(btnQueueNext, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        interactionCard.addView(queueBar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) })
+
         tvInteractionTitle = TextView(this).apply {
             text = "远程回复智能体（当前无待处理请求）"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            paint.isFakeBoldText = true
         }
         interactionCard.addView(tvInteractionTitle)
 
+        tvInteractionMeta = TextView(this).apply {
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, dp(3), 0, 0)
+            visibility = View.GONE
+        }
+        interactionCard.addView(tvInteractionMeta)
+
+        tvInteractionRetryHint = TextView(this).apply {
+            background = cardBg("#261B0D", "#F59E0B", 9)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setTextColor(Color.parseColor("#FDE68A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
+            setLineSpacing(dp(2).toFloat(), 1.0f)
+            visibility = View.GONE
+        }
+        interactionCard.addView(tvInteractionRetryHint, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+
         tvInteractionBody = TextView(this).apply {
-            text = "当 Antigravity 或 Codex 需要你确认或回复时，具体内容会自动展示在这里。"
+            text = "当 Antigravity 或 Codex 需要你确认或回复时，完整内容会自动展示在这里。"
             setTextColor(Color.parseColor("#8B93A7"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f)
             setLineSpacing(dp(3).toFloat(), 1.0f)
             setPadding(0, dp(8), 0, dp(10))
+            setTextIsSelectable(true)
         }
         interactionCard.addView(tvInteractionBody)
 
@@ -818,17 +1248,24 @@ class MainActivity : AppCompatActivity() {
         ).apply { bottomMargin = dp(8) })
 
         val replyActionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnSendReply = styledButton("发送回复给智能体", primary = true) {
-            sendUserReply(etReplyInput.text.toString())
+        btnSendReply = styledButton("发送消息给智能体", primary = true) {
+            val activeItem = resolveSelectedInteraction(LanClient.getState().pendingInteractions)
+            val txt = etReplyInput.text.toString().trim()
+            val matchedIdx = if (activeItem != null && cardSelectedOptionIndex != null &&
+                activeItem.options.getOrNull(cardSelectedOptionIndex!!) == txt
+            ) cardSelectedOptionIndex else null
+            sendUserReply(txt, activeItem?.id, matchedIdx, sourceOverride = activeItem?.source)
         }
-        btnOpenPopupDialog = styledButton("弹出回复窗", primary = false) {
-            LanClient.getState().pendingInteraction?.let { pending ->
-                snoozedDialogInteractionId = null
-                showInteractionPopupDialog(pending)
+        btnOpenPopupDialog = styledButton("完整弹窗", primary = false) {
+            val list = LanClient.getState().pendingInteractions
+            resolveSelectedInteraction(list)?.let { pending ->
+                snoozedDialogInteractionIds.remove(pending.id)
+                showInteractionPopupDialog(pending, list)
             }
         }.apply { visibility = View.GONE }
         btnDismissInteraction = styledButton("忽略", primary = false) {
-            LanClient.dismissInteraction()
+            val activeId = selectedQueueInteractionId ?: LanClient.getState().pendingInteraction?.id
+            LanClient.dismissInteraction(activeId)
         }.apply { visibility = View.GONE }
         replyActionRow.addView(btnSendReply, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         replyActionRow.addView(btnOpenPopupDialog, LinearLayout.LayoutParams(
@@ -838,6 +1275,23 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { marginStart = dp(6) })
         interactionCard.addView(replyActionRow)
+
+        btnPressEnterCard = styledButton("补按回车 / 提交（防重复粘贴）", primary = false) {
+            val activeItem = resolveSelectedInteraction(LanClient.getState().pendingInteractions) ?: return@styledButton
+            tvReplyFeedback.text = "⏳ 正在补发回车 / 提交…"
+            tvReplyFeedback.setTextColor(Color.parseColor("#93C5FD"))
+            tvReplyFeedback.visibility = View.VISIBLE
+            LanClient.sendReply(
+                source = activeItem.source,
+                text = "",
+                interactionId = activeItem.id,
+                autoSubmit = true,
+                pressEnterOnly = true,
+            )
+        }.apply { visibility = View.GONE }
+        interactionCard.addView(btnPressEnterCard, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
 
         tvReplyFeedback = TextView(this).apply {
             visibility = View.GONE
@@ -1049,7 +1503,7 @@ class MainActivity : AppCompatActivity() {
 
         val inputRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         etHost = EditText(this).apply {
-            hint = "电脑局域网 IP (如 192.168.10.64)"
+            hint = "电脑局域网 IP (如 192.168.1.100)"
             setHintTextColor(Color.parseColor("#64748B"))
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)

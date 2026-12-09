@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 560" width="1160" height="560" role="img" aria-label="BackPeek System Architecture Diagram">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090B12"/>
+      <stop offset="50%" stop-color="#0E121D"/>
+      <stop offset="100%" stop-color="#080A10"/>
+    </linearGradient>
+    <linearGradient id="blueGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#3B82F6" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="greenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.06"/>
+    </linearGradient>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#60A5FA"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#FBBF24"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399"/>
+    </marker>
+    <style>
+      .title { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 700; fill: #F8FAFC; }
+      .sub { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 500; fill: #94A3B8; }
+      .cardTitle { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 700; fill: #F1F5F9; font-size: 14px; }
+      .cardBody { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #CBD5E1; font-size: 11.8px; }
+      .mono { font-family: "Cascadia Code", Consolas, monospace; fill: #93C5FD; font-size: 11px; }
+      .badge { font-family: "Segoe UI", "PingFang SC", sans-serif; font-weight: 600; font-size: 11px; }
+    </style>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect width="1160" height="560" rx="20" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="1.5"/>
+
+  <!-- Subtle Header -->
+  <text x="34" y="42" class="title" font-size="20">BackPeek · 背屏盯盯 — System Architecture / 全链路系统架构</text>
+  <text x="34" y="64" class="sub" font-size="12.5">100% Local Same-Wi-Fi LAN · Zero Cloud · Zero Root · Bidirectional AI Agent Monitoring &amp; Direct Desktop Reply</text>
+
+  <!-- Zone 1: PC AI Agents & Listeners -->
+  <rect x="28" y="88" width="338" height="444" rx="16" fill="#0F1422" stroke="#1E293B" stroke-width="1.2"/>
+  <text x="48" y="116" class="badge" fill="#60A5FA">PC HOST · AI AGENTS &amp; WATCHERS (电脑端监听层)</text>
+
+  <!-- Antigravity Box -->
+  <rect x="46" y="132" width="302" height="114" rx="12" fill="url(#blueGrad)" stroke="#3B82F6" stroke-opacity="0.5"/>
+  <text x="64" y="156" class="cardTitle">Antigravity (2.0 / IDE / CLI / Subagents)</text>
+  <text x="64" y="177" class="cardBody">• Passive Lifecycle Hooks (hooks.json → {})</text>
+  <text x="64" y="196" class="cardBody">• Multi-Root transcript.jsonl + transcript_full.jsonl</text>
+  <text x="64" y="215" class="cardBody">• Detects ask_question, 2.2s Approvals &amp; PC Auto-Clear</text>
+  <text x="64" y="234" class="mono">pc/antigravity_hook.py + pc/antigravity_watcher.py</text>
+
+  <!-- Codex Box -->
+  <rect x="46" y="262" width="302" height="106" rx="12" fill="url(#blueGrad)" stroke="#3B82F6" stroke-opacity="0.5"/>
+  <text x="64" y="286" class="cardTitle">OpenAI Codex (Desktop / CLI / VS Code)</text>
+  <text x="64" y="307" class="cardBody">• Recursive Tail ~/.codex/sessions/**/*.jsonl</text>
+  <text x="64" y="326" class="cardBody">• Offset Bootstrap + 90s Freshness Anti-Replay</text>
+  <text x="64" y="345" class="cardBody">• call_id Tracking &amp; Instant user_message Clear</text>
+  <text x="64" y="362" class="mono">pc/codex_watcher.py</text>
+
+  <!-- Desktop Reply Engine Box -->
+  <rect x="46" y="384" width="302" height="130" rx="12" fill="url(#amberGrad)" stroke="#F59E0B" stroke-opacity="0.6"/>
+  <text x="64" y="408" class="cardTitle">Desktop UIA Reply Engine (桌面精准投递)</text>
+  <text x="64" y="429" class="cardBody">• DPI-Aware Window Scoring + Foreground Verify</text>
+  <text x="64" y="448" class="cardBody">• UIAutomation FindAll: Option Click / Chat Input</text>
+  <text x="64" y="467" class="cardBody">• Clipboard Backup/Restore + 6s Resume Verify</text>
+  <text x="64" y="486" class="cardBody">• Anti-Interrupt Guard (Skips PC-Answered Prompts)</text>
+  <text x="64" y="504" class="mono">pc/reply_bridge.py + pc/uia_reply.ps1</text>
+
+  <!-- Zone 2: Local LAN Hub -->
+  <rect x="410" y="88" width="320" height="444" rx="16" fill="#0F1422" stroke="#1E293B" stroke-width="1.2"/>
+  <text x="430" y="116" class="badge" fill="#34D399">LOCAL LAN HUB (本地核心调度网关)</text>
+
+  <!-- Server State Machine -->
+  <rect x="428" y="132" width="284" height="168" rx="12" fill="url(#greenGrad)" stroke="#10B981" stroke-opacity="0.55"/>
+  <text x="446" y="156" class="cardTitle">RearEyesServer (pc/server.py)</text>
+  <text x="446" y="178" class="cardBody">• 4-State Mood Aggregator:</text>
+  <text x="456" y="196" class="mono">idle | working | needs_action | completed</text>
+  <text x="446" y="216" class="cardBody">• Multi-Agent Instance Array (displaySources)</text>
+  <text x="446" y="235" class="cardBody">• Ordered Full-Text Queue (pendingInteractions)</text>
+  <text x="446" y="254" class="cardBody">• Localhost-Only Admin APIs (127.0.0.1 Guard)</text>
+  <text x="446" y="273" class="cardBody">• Optional Shared-Wi-Fi Token (REAR_EYES_TOKEN)</text>
+  <text x="446" y="291" class="mono">aiohttp HTTP/WS :18765 · UDP :18766</text>
+
+  <!-- Web Console -->
+  <rect x="428" y="316" width="284" height="88" rx="12" fill="#13192A" stroke="#334155"/>
+  <text x="446" y="340" class="cardTitle">1:1 OLED Calibration Studio (本机控制台)</text>
+  <text x="446" y="361" class="cardBody">• Live 976×596 Camera Deco Safe-Area Preview</text>
+  <text x="446" y="380" class="cardBody">• Real-Time Sliders, Logo Placement &amp; Event Log</text>
+  <text x="446" y="396" class="mono">http://127.0.0.1:18765 (pc/web/index.html)</text>
+
+  <!-- LAN Protocol Strip -->
+  <rect x="428" y="420" width="284" height="94" rx="12" fill="#111827" stroke="#3B82F6" stroke-dasharray="5 4"/>
+  <text x="446" y="444" class="cardTitle" fill="#93C5FD">Same-Wi-Fi Zero-Config Transport</text>
+  <text x="446" y="465" class="cardBody">1. UDP Broadcast :18766 → Auto IP Discovery</text>
+  <text x="446" y="484" class="cardBody">2. WS /ws :18765 → State Push &amp; Reply Ack</text>
+  <text x="446" y="503" class="cardBody">3. HTTP /download/app.apk → Wi-Fi OTA Install</text>
+
+  <!-- Zone 3: Xiaomi 17 Pro Max Android App -->
+  <rect x="774" y="88" width="358" height="444" rx="16" fill="#0F1422" stroke="#1E293B" stroke-width="1.2"/>
+  <text x="794" y="116" class="badge" fill="#FBBF24">XIAOMI 17 PRO MAX · ANDROID 16 / HYPEROS 3</text>
+
+  <!-- LanClient + Main UI -->
+  <rect x="792" y="132" width="322" height="114" rx="12" fill="url(#amberGrad)" stroke="#F59E0B" stroke-opacity="0.55"/>
+  <text x="810" y="156" class="cardTitle">Main Screen Companion &amp; Reply Modal</text>
+  <text x="810" y="177" class="cardBody">• Auto-Popup Full-Text Selectable Question Modal</text>
+  <text x="810" y="196" class="cardBody">• Multi-Agent Queue Pager (1/N) + Confirm-to-Send</text>
+  <text x="810" y="215" class="cardBody">• Heads-Up RemoteInput Banner &amp; Retry / Enter</text>
+  <text x="810" y="234" class="mono">LanClient.kt · MainActivity.kt · Receiver.kt</text>
+
+  <!-- Display 1 Rear Eyes -->
+  <rect x="792" y="262" width="322" height="122" rx="12" fill="#000000" stroke="#475569" stroke-width="1.4"/>
+  <!-- Mini OLED eyes icon -->
+  <rect x="1056" y="280" width="12" height="22" rx="6" fill="#FFFFFF"/>
+  <rect x="1076" y="280" width="12" height="22" rx="6" fill="#FFFFFF"/>
+  <text x="810" y="286" class="cardTitle">Display 1 Rear Screen (976×596 OLED)</text>
+  <text x="810" y="307" class="cardBody">• Pure-White 60fps Canvas Eyes + Multi-Agent Logos</text>
+  <text x="810" y="326" class="cardBody">• Shizuku No-Root Display-1 WakeLock (Main Sleeps)</text>
+  <text x="810" y="345" class="cardBody">• Rear Proximity Cover OLED Pause (Zero Burn-In)</text>
+  <text x="810" y="368" class="mono">RearEyesView.kt · ShellUserService.kt · KeepAlive</text>
+
+  <!-- Super Island + Haptics -->
+  <rect x="792" y="400" width="322" height="114" rx="12" fill="url(#greenGrad)" stroke="#10B981" stroke-opacity="0.5"/>
+  <text x="810" y="424" class="cardTitle">Super Island &amp; X-Axis LRA Haptics</text>
+  <text x="810" y="445" class="cardBody">• Xiaomi HyperOS Super Island + Android 16 Live</text>
+  <text x="810" y="464" class="cardBody">• Dynamic Multi-Logo Status Icon &amp; Queue Count</text>
+  <text x="810" y="483" class="cardBody">• Tactile Celebration (3-Beat) &amp; Question Knock (2-Beat)</text>
+  <text x="810" y="502" class="mono">SuperIslandController.kt · HapticFeedbackHelper.kt</text>
+
+  <!-- Arrows between Zone 1 and Zone 2 -->
+  <path d="M 348 188 L 424 188" stroke="#60A5FA" stroke-width="2.2" fill="none" marker-end="url(#arrowBlue)"/>
+  <path d="M 348 310 L 382 310 L 382 218 L 424 218" stroke="#60A5FA" stroke-width="2.2" fill="none" marker-end="url(#arrowBlue)"/>
+  <path d="M 428 266 L 382 266 L 382 448 L 352 448" stroke="#FBBF24" stroke-width="2.2" fill="none" marker-end="url(#arrowAmber)"/>
+
+  <!-- Arrows between Zone 2 and Zone 3 -->
+  <path d="M 712 192 L 788 192" stroke="#34D399" stroke-width="2.4" fill="none" marker-end="url(#arrowGreen)"/>
+  <path d="M 712 248 L 748 248 L 748 320 L 788 320" stroke="#34D399" stroke-width="2.2" fill="none" marker-end="url(#arrowGreen)"/>
+  <path d="M 712 248 L 748 248 L 748 452 L 788 452" stroke="#34D399" stroke-width="2.2" fill="none" marker-end="url(#arrowGreen)"/>
+  <path d="M 792 216 L 716 216" stroke="#FBBF24" stroke-width="2.4" fill="none" stroke-dasharray="6 4" marker-end="url(#arrowAmber)"/>
+
+  <!-- Flow Labels -->
+  <text x="720" y="184" class="badge" fill="#34D399">State Push</text>
+  <text x="720" y="232" class="badge" fill="#FBBF24">Phone Reply</text>
+</svg>

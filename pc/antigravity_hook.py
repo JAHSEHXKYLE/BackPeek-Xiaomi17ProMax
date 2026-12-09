@@ -1,8 +1,12 @@
 """
-Ultra-fast Antigravity lifecycle hook reporter.
+Ultra-fast, strictly passive Antigravity lifecycle hook reporter.
 Run with `python -S antigravity_hook.py`.
-Reports working / completed / ask_question / needs_action events to the local PC monitor
-daemon (127.0.0.1:18765) and ALWAYS outputs `{}` so Antigravity is never blocked.
+
+Security & Safety Design:
+  - Strictly read-only / observational: reports PreInvocation, PostToolUse, Stop, and
+    SessionStart events to localhost (127.0.0.1:18765).
+  - Never intercepts or alters PreToolUse decisions; ALWAYS outputs `{}` so Antigravity
+    permission checks and execution flows are never blocked or bypassed.
 """
 
 import json
@@ -13,6 +17,7 @@ import sys
 
 HOST = os.environ.get("REAR_EYES_HOST", "127.0.0.1")
 PORT = int(os.environ.get("REAR_EYES_PORT", "18765"))
+MAX_MESSAGE_CHARS = 16000
 
 
 def post_json(path, payload_dict):
@@ -27,7 +32,7 @@ def post_json(path, payload_dict):
     ).encode("ascii") + body
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(0.18)
+    sock.settimeout(0.45)
     try:
         sock.connect((HOST, PORT))
         sock.sendall(req)
@@ -42,14 +47,54 @@ def post_json(path, payload_dict):
             pass
 
 
-def read_last_planner_message(transcript_path):
-    if not transcript_path or not os.path.exists(transcript_path):
-        return ""
+def _resolve_transcript_path(transcript_path, conv_id):
+    if transcript_path and os.path.exists(transcript_path):
+        return transcript_path
+    if conv_id:
+        home = os.path.expanduser("~")
+        for prod in ("antigravity", "antigravity-ide", "antigravity-cli"):
+            cand = os.path.join(
+                home, ".gemini", prod, "brain", conv_id, ".system_generated", "logs", "transcript.jsonl"
+            )
+            if os.path.exists(cand):
+                return cand
+    return ""
+
+
+def _read_full_step(transcript_path, step_index):
+    full_path = os.path.join(os.path.dirname(transcript_path), "transcript_full.jsonl")
+    if not os.path.exists(full_path):
+        return None
     try:
-        with open(transcript_path, "rb") as fp:
+        with open(full_path, "rb") as fp:
             fp.seek(0, os.SEEK_END)
             size = fp.tell()
-            fp.seek(max(0, size - 131072))
+            fp.seek(max(0, size - 524288))
+            chunk = fp.read().decode("utf-8", errors="ignore")
+        for line in reversed(chunk.splitlines()):
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                obj = json.loads(line)
+            except Exception:
+                continue
+            if obj.get("step_index") == step_index:
+                return obj
+    except Exception:
+        pass
+    return None
+
+
+def read_last_planner_message(transcript_path, conv_id=""):
+    path = _resolve_transcript_path(transcript_path, conv_id)
+    if not path:
+        return ""
+    try:
+        with open(path, "rb") as fp:
+            fp.seek(0, os.SEEK_END)
+            size = fp.tell()
+            fp.seek(max(0, size - 262144))
             chunk = fp.read().decode("utf-8", errors="ignore")
         for line in reversed(chunk.splitlines()):
             line = line.strip()
@@ -60,35 +105,31 @@ def read_last_planner_message(transcript_path):
             except Exception:
                 continue
             if obj.get("type") == "PLANNER_RESPONSE":
+                trunc = obj.get("truncated_fields")
+                if isinstance(trunc, list) and "content" in trunc:
+                    full_obj = _read_full_step(path, obj.get("step_index"))
+                    if isinstance(full_obj, dict):
+                        obj = full_obj
                 content = obj.get("content")
                 if isinstance(content, str) and content.strip():
-                    return content.strip()[:1200]
+                    return content.strip()[:MAX_MESSAGE_CHARS]
     except Exception:
         pass
     return ""
 
 
-def extract_ask_question_payload(tool_call):
-    args = tool_call.get("args") if isinstance(tool_call, dict) else None
-    questions = args.get("questions") if isinstance(args, dict) else None
-    if not isinstance(questions, list) or not questions:
-        return "Antigravity 需要你回答一个问题", []
-    lines = []
-    options = []
-    for idx, q in enumerate(questions):
-        if not isinstance(q, dict):
-            continue
-        q_text = str(q.get("question", "")).strip()
-        if q_text:
-            prefix = f"{idx + 1}. " if len(questions) > 1 else ""
-            lines.append(prefix + q_text)
-        opts = q.get("options")
-        if isinstance(opts, list):
-            for opt in opts:
-                s = str(opt).strip()
-                if s and s not in options and len(options) < 6:
-                    options.append(s)
-    return ("\n".join(lines) or "Antigravity 需要你的选择"), options
+def _extract_session_label(data):
+    ws = data.get("workspacePaths")
+    if isinstance(ws, list) and ws:
+        base = os.path.basename(str(ws[0]).rstrip("\\/"))
+        if base:
+            return base[:36]
+    cwd = data.get("cwd")
+    if isinstance(cwd, str) and cwd.strip():
+        base = os.path.basename(cwd.strip().rstrip("\\/"))
+        if base:
+            return base[:36]
+    return ""
 
 
 def main():
@@ -109,58 +150,45 @@ def main():
     conv_id = data.get("conversationId") or "antigravity-default"
     term_reason = data.get("terminationReason", "")
     transcript_path = data.get("transcriptPath", "")
-
-    if hook_name == "PreToolUse":
-        tool_call = data.get("toolCall") or {}
-        tool_name = str(tool_call.get("name", "")).lower()
-        if tool_name == "ask_question":
-            q_text, opts = extract_ask_question_payload(tool_call)
-            try:
-                post_json(
-                    "/api/interaction",
-                    {
-                        "source": "antigravity",
-                        "sessionId": conv_id,
-                        "kind": "question",
-                        "title": "Antigravity 正在等待你的选择",
-                        "content": q_text,
-                        "options": opts,
-                    },
-                )
-            except Exception:
-                pass
-        sys.stdout.write("{}\n")
-        sys.stdout.flush()
-        return
+    session_label = _extract_session_label(data)
 
     event = None
     detail = hook_name
     message = ""
+    tool_call_id = ""
 
-    if hook_name in ("PreInvocation", "PostToolUse", "PostInvocation"):
+    if hook_name == "PostToolUse":
+        event = "working"
+        tool_call = data.get("toolCall") or {}
+        tool_call_id = str(tool_call.get("id") or "")
+        t_name = str(tool_call.get("name") or "")
+        if t_name:
+            detail = f"PostToolUse:{t_name}"
+    elif hook_name in ("PreInvocation", "PostInvocation"):
         event = "working"
     elif hook_name == "Stop":
         if term_reason == "USER_CANCELED":
             event = "idle"
         else:
             event = "completed"
-            message = read_last_planner_message(transcript_path)
+            message = read_last_planner_message(transcript_path, conv_id)
         detail = f"Stop:{term_reason or 'DONE'}"
     elif hook_name == "SessionStart":
         event = "idle"
 
     if event is not None:
         try:
-            post_json(
-                "/api/event",
-                {
-                    "source": "antigravity",
-                    "event": event,
-                    "sessionId": conv_id,
-                    "detail": detail,
-                    "message": message,
-                },
-            )
+            payload = {
+                "source": "antigravity",
+                "event": event,
+                "sessionId": conv_id,
+                "sessionLabel": session_label,
+                "detail": detail,
+                "message": message,
+            }
+            if tool_call_id:
+                payload["toolCallId"] = tool_call_id
+            post_json("/api/event", payload)
         except Exception:
             pass
 

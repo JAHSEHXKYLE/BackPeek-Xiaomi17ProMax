@@ -37,7 +37,7 @@ object LanClient {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<(ConnectionState) -> Unit>()
-    private val replyAckListeners = CopyOnWriteArraySet<(Boolean, String) -> Unit>()
+    private val replyAckListeners = CopyOnWriteArraySet<(ReplyAck) -> Unit>()
 
     private val okHttp = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
@@ -63,8 +63,7 @@ object LanClient {
     @Volatile
     private var manualPort: Int = 18765
 
-    @Volatile
-    private var lastVibratedInteractionId: String? = null
+    private val vibratedInteractionIds = LinkedHashSet<String>()
 
     private var reconnectRunnable: Runnable? = null
 
@@ -95,11 +94,11 @@ object LanClient {
         listeners.remove(listener)
     }
 
-    fun addReplyAckListener(listener: (Boolean, String) -> Unit) {
+    fun addReplyAckListener(listener: (ReplyAck) -> Unit) {
         replyAckListeners.add(listener)
     }
 
-    fun removeReplyAckListener(listener: (Boolean, String) -> Unit) {
+    fun removeReplyAckListener(listener: (ReplyAck) -> Unit) {
         replyAckListeners.remove(listener)
     }
 
@@ -131,7 +130,11 @@ object LanClient {
             PendingInteraction(
                 id = "local-${System.currentTimeMillis()}",
                 source = nextSources.firstOrNull() ?: "antigravity",
+                sessionId = "local-preview",
+                sessionLabel = "本地预览",
                 kind = "question",
+                interactiveModal = true,
+                commandApproval = false,
                 title = "本地测试：智能体有疑问等待你的回复",
                 content = "测试模拟：智能体已准备好下一步方案，请确认希望执行哪一项？\n1. 继续执行并构建最新 APK\n2. 仅保留当前修改\n3. 先暂停等待指令",
                 options = listOf("1. 继续执行并构建最新 APK", "2. 仅保留当前修改", "3. 先暂停等待指令"),
@@ -145,6 +148,7 @@ object LanClient {
                 mood = mood,
                 displaySources = nextSources,
                 pendingInteraction = nextInteraction,
+                pendingInteractions = listOfNotNull(nextInteraction),
             )
         )
     }
@@ -154,15 +158,19 @@ object LanClient {
         text: String,
         interactionId: String? = null,
         autoSubmit: Boolean = true,
+        optionIndex: Int? = null,
+        pressEnterOnly: Boolean = false,
     ) {
         val clean = text.trim()
-        if (clean.isEmpty()) return
+        if (!pressEnterOnly && clean.isEmpty()) return
         val payload = JSONObject().apply {
             put("type", "reply")
             put("source", source)
             put("text", clean)
             if (interactionId != null) put("interactionId", interactionId)
             put("autoSubmit", autoSubmit)
+            if (optionIndex != null && optionIndex >= 0) put("optionIndex", optionIndex)
+            if (pressEnterOnly) put("pressEnterOnly", true)
         }
 
         val ws = currentWs
@@ -174,7 +182,15 @@ object LanClient {
         val host = state.serverHost.ifBlank { manualHost }
         val port = if (state.serverPort > 0) state.serverPort else manualPort
         if (host.isBlank()) {
-            notifyReplyAck(false, "尚未连接到电脑，请确认手机和电脑在同一 Wi-Fi")
+            notifyReplyAck(
+                ReplyAck(
+                    ok = false,
+                    delivered = false,
+                    needsRetry = true,
+                    interactionId = interactionId,
+                    message = "尚未连接到电脑，请确认手机和电脑在同一 Wi-Fi",
+                )
+            )
             return
         }
         thread(isDaemon = true, name = "rear-http-reply") {
@@ -186,32 +202,113 @@ object LanClient {
                 okHttp.newCall(req).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     val obj = runCatching { JSONObject(body) }.getOrNull()
-                    val ok = obj?.optBoolean("ok", resp.isSuccessful) ?: resp.isSuccessful
-                    val msg = obj?.optString("message").orEmpty().ifBlank {
-                        if (ok) "回复已发送到电脑" else "发送失败 (${resp.code})"
+                    if (obj != null) {
+                        notifyReplyAck(parseReplyAck(obj, interactionId))
+                    } else {
+                        val ok = resp.isSuccessful
+                        notifyReplyAck(
+                            ReplyAck(
+                                ok = ok,
+                                delivered = ok,
+                                needsRetry = !ok,
+                                interactionId = interactionId,
+                                message = if (ok) "回复已发送到电脑" else "发送失败 (${resp.code})",
+                            )
+                        )
                     }
-                    notifyReplyAck(ok, msg)
                 }
             } catch (e: Exception) {
-                notifyReplyAck(false, "发送失败: ${e.message}")
+                notifyReplyAck(
+                    ReplyAck(
+                        ok = false,
+                        delivered = false,
+                        needsRetry = true,
+                        interactionId = interactionId,
+                        message = "发送失败: ${e.message}",
+                    )
+                )
             }
         }
     }
 
-    fun dismissInteraction(interactionId: String? = null) {
+    fun dismissInteraction(interactionId: String? = null, dismissAll: Boolean = false) {
         val payload = JSONObject().apply {
             put("type", "dismiss_interaction")
             if (interactionId != null) put("interactionId", interactionId)
+            if (dismissAll) put("all", true)
         }
         currentWs?.send(payload.toString())
-        val nextMood = if (state.mood == EyeMood.NEEDS_ACTION) EyeMood.IDLE else state.mood
-        updateState(state.copy(pendingInteraction = null, mood = nextMood))
+        val remaining = when {
+            dismissAll -> emptyList()
+            interactionId != null -> state.pendingInteractions.filter { it.id != interactionId }
+            else -> state.pendingInteractions.drop(1)
+        }
+        val nextHead = remaining.firstOrNull()
+        val nextMood = when {
+            nextHead != null -> EyeMood.NEEDS_ACTION
+            state.mood == EyeMood.NEEDS_ACTION -> EyeMood.IDLE
+            else -> state.mood
+        }
+        updateState(
+            state.copy(
+                pendingInteraction = nextHead,
+                pendingInteractions = remaining,
+                mood = nextMood,
+            )
+        )
     }
 
-    private fun notifyReplyAck(ok: Boolean, message: String) {
-        state = state.copy(lastReplyFeedback = message)
+    private fun parseReplyAck(obj: JSONObject, fallbackId: String? = null): ReplyAck {
+        val ok = obj.optBoolean("ok", false)
+        val delivered = obj.optBoolean("delivered", ok)
+        val verified = obj.optBoolean("verified", false)
+        val verifying = obj.optBoolean("verifying", false)
+        val alreadyResolved = obj.optBoolean("alreadyResolved", false)
+        val needsRetry = obj.optBoolean("needsRetry", !delivered && !alreadyResolved)
+        val intId = obj.optString("interactionId", "").ifBlank { fallbackId ?: "" }.ifBlank { null }
+        val msg = obj.optString("message", "").ifBlank { if (ok) "已处理回复" else "投递失败" }
+        return ReplyAck(
+            ok = ok,
+            delivered = delivered,
+            verified = verified,
+            verifying = verifying,
+            alreadyResolved = alreadyResolved,
+            needsRetry = needsRetry,
+            interactionId = intId,
+            message = msg,
+        )
+    }
+
+    private fun parsePendingInteraction(obj: JSONObject): PendingInteraction {
+        val opts = mutableListOf<String>()
+        val optsArr = obj.optJSONArray("options")
+        if (optsArr != null) {
+            for (i in 0 until optsArr.length()) {
+                val s = optsArr.optString(i).trim()
+                if (s.isNotEmpty()) opts.add(s)
+            }
+        }
+        return PendingInteraction(
+            id = obj.optString("id"),
+            source = obj.optString("source", "antigravity"),
+            sessionId = obj.optString("sessionId", ""),
+            sessionLabel = obj.optString("sessionLabel", ""),
+            kind = obj.optString("kind", "question"),
+            interactiveModal = obj.optBoolean("interactiveModal", false),
+            commandApproval = obj.optBoolean("commandApproval", false),
+            title = obj.optString("title", "智能体需要你的操作"),
+            content = obj.optString("content", ""),
+            options = opts,
+            time = obj.optString("time", ""),
+            retryHint = obj.optString("retryHint", ""),
+            suppressVibrate = obj.optBoolean("suppressVibrate", false),
+        )
+    }
+
+    private fun notifyReplyAck(ack: ReplyAck) {
+        state = state.copy(lastReplyFeedback = ack.message, lastReplyAck = ack)
         mainHandler.post {
-            for (l in replyAckListeners) l(ok, message)
+            for (l in replyAckListeners) l(ack)
             for (l in listeners) l(state)
         }
     }
@@ -224,13 +321,27 @@ object LanClient {
             if (prevState.mood != EyeMood.COMPLETED && newState.mood == EyeMood.COMPLETED) {
                 HapticFeedbackHelper.vibrateTaskCompleted(ctx)
             }
-            // 2) Distinct tactile knock when a brand-new human-action prompt arrives
-            val newInt = newState.pendingInteraction
-            if (newInt != null && newInt.id != lastVibratedInteractionId) {
-                lastVibratedInteractionId = newInt.id
-                if (newState.mood != EyeMood.COMPLETED) {
-                    HapticFeedbackHelper.vibrateNeedsAction(ctx)
+            // 2) Distinct tactile knock whenever ANY brand-new human-action prompt enters the queue
+            var hasFreshPrompt = false
+            synchronized(vibratedInteractionIds) {
+                for (item in newState.pendingInteractions) {
+                    if (item.id.isNotBlank() && item.id !in vibratedInteractionIds) {
+                        vibratedInteractionIds.add(item.id)
+                        if (!item.suppressVibrate) {
+                            hasFreshPrompt = true
+                        }
+                    }
                 }
+                while (vibratedInteractionIds.size > 80) {
+                    val it = vibratedInteractionIds.iterator()
+                    if (it.hasNext()) {
+                        it.next()
+                        it.remove()
+                    } else break
+                }
+            }
+            if (hasFreshPrompt && newState.mood != EyeMood.COMPLETED) {
+                HapticFeedbackHelper.vibrateNeedsAction(ctx)
             }
             // 3) Sync Xiaomi Super Island & Android 16 Live Updates
             try {
@@ -289,10 +400,7 @@ object LanClient {
                     val obj = JSONObject(text)
                     when (obj.optString("type")) {
                         "reply_ack" -> {
-                            notifyReplyAck(
-                                obj.optBoolean("ok", false),
-                                obj.optString("message", "已处理回复"),
-                            )
+                            notifyReplyAck(parseReplyAck(obj))
                         }
                         "state" -> {
                             val mood = EyeMood.fromWire(obj.optString("mood", "idle"))
@@ -304,28 +412,21 @@ object LanClient {
                                     if (s == "antigravity" || s == "codex") sources.add(s)
                                 }
                             }
-                            val interactionObj = obj.optJSONObject("pendingInteraction")
-                            val pending = if (interactionObj != null) {
-                                val opts = mutableListOf<String>()
-                                val optsArr = interactionObj.optJSONArray("options")
-                                if (optsArr != null) {
-                                    for (i in 0 until optsArr.length()) {
-                                        val s = optsArr.optString(i).trim()
-                                        if (s.isNotEmpty()) opts.add(s)
+                            val pendingList = mutableListOf<PendingInteraction>()
+                            val listArr = obj.optJSONArray("pendingInteractions")
+                            if (listArr != null) {
+                                for (i in 0 until listArr.length()) {
+                                    val itemObj = listArr.optJSONObject(i)
+                                    if (itemObj != null) {
+                                        pendingList.add(parsePendingInteraction(itemObj))
                                     }
                                 }
-                                PendingInteraction(
-                                    id = interactionObj.optString("id"),
-                                    source = interactionObj.optString("source", "antigravity"),
-                                    kind = interactionObj.optString("kind", "question"),
-                                    title = interactionObj.optString("title", "智能体需要你的操作"),
-                                    content = interactionObj.optString("content", ""),
-                                    options = opts,
-                                    time = interactionObj.optString("time", ""),
-                                )
                             } else {
-                                null
+                                obj.optJSONObject("pendingInteraction")?.let {
+                                    pendingList.add(parsePendingInteraction(it))
+                                }
                             }
+                            val pending = pendingList.firstOrNull()
 
                             val cfgObj = obj.optJSONObject("config")
                             val newCfg = if (cfgObj != null) {
@@ -351,6 +452,7 @@ object LanClient {
                                     mood = mood,
                                     displaySources = sources,
                                     pendingInteraction = pending,
+                                    pendingInteractions = pendingList,
                                     config = newCfg,
                                 )
                             )
